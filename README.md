@@ -1,1 +1,74 @@
-# Lubis-fcs
+# LUBI's Flashcards
+
+A small, offline-capable flashcard app: your questions in, your answers learned.
+No account, no tracking, no server – everything stays on your device.
+
+This folder contains the **website version** (works on GitHub Pages, on phones and tablets).
+The Windows program with the installer lives in the `programm` folder of the project.
+
+---
+
+## What's inside
+
+```text
+index.html      the learning app (start page)
+editor.html     the .lub editor
+manifest.json   app manifest (home screen icon, name, fullscreen)
+sw.js           service worker (offline cache)
+assets/         CSS, JavaScript, translations, icons
+.nojekyll       tells GitHub Pages to serve the files as they are
+```
+
+There is no build step. Upload the files, open `index.html` – done.
+
+## Put it online (GitHub Pages)
+
+1. Create a repository and upload the **contents** of this folder.
+2. **Settings → Pages** → Source: **Deploy from a branch** → branch `main`, folder `/ (root)` → **Save**.
+3. After a minute the app is available at:
+
+   ```text
+   https://<your-name>.github.io/<repository>/
+   ```
+
+   The editor lives at `…/editor.html`.
+
+## Install it as an app
+
+- **Android (Chrome / Edge):** open the site → tap **Install** (or menu → *Install app*).
+- **iPhone / iPad (Safari or Firefox, iOS/iPadOS 16.4+):**
+  Share → **Add to Home Screen** (Firefox: menu ☰ → Share → *Add to Home Screen*).
+
+After that the app starts without a browser bar and keeps working offline.
+On iOS 26 you can leave **"Open as Web App"** enabled.
+
+## How it works
+
+1. **Create or import a deck** – type cards directly, or import `.json` / `.lub`.
+2. **Study** – reveal the answer, then choose *Got it* or *Practise again*.
+   Set how often a card must be right in a row before it counts as learned.
+   On a phone: swipe up to reveal, right = got it, left = again.
+3. **Test** – several decks at once, with a result and a list of mistakes.
+4. **Export** – as `.lub` (encrypted, optionally password protected) or as open `.json`.
+
+## Interface languages
+
+Deutsch · English · 中文 · Español · Français · Italiano · Türkçe
+
+The language is picked automatically from the device. If the device language is not
+supported (e.g. Russian), the app starts in **English**. It can be changed at any time
+in the **Language** field at the top right.
+
+## Good to know
+
+- Cards are stored in the **browser storage of the device**, not on a server.
+  Clearing the browser data deletes them.
+- Export important decks as **`.lub`** – that file is your backup and can be imported
+  on any other device or in the Windows program.
+- Website, installed program and home-screen app each have their **own storage**.
+  To move decks between them, export as `.lub` and import on the other side.
+- No internet is needed after the first visit.
+
+## Licence
+
+Personal project. Please ask before publishing modified versions under the same name.

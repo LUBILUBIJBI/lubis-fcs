@@ -1,0 +1,2350 @@
+/* LUBI's Flashcards – main app. */
+(function () {
+  'use strict';
+
+  const KK = window.KK;
+  const UI = window.UI;
+  const STORAGE_KEY = 'lubi.flashcards.v1';
+  // Sicherheitskopie: bleibt erhalten, falls der Haupt-Eintrag einmal
+  // beschaedigt ist. Wird nur geschrieben, wenn das Speichern geklappt hat.
+  const BACKUP_KEY = 'lubi.flashcards.backup.v1';
+  const $ = UI.$;
+  const $$ = UI.$$;
+  const escape = KK.escapeHtml;
+  /* ======================================================================
+     Zustand und Helfer
+     ====================================================================== */
+  const ALL_I18N = window.LUBI_I18N || { de: {}, en: {} };
+  // Italienisch und Türkisch liegen in eigenen Dateien (languages-it.js / languages-tr.js)
+  if (window.LUBI_IT) ALL_I18N.it = window.LUBI_IT;
+  if (window.LUBI_TR) ALL_I18N.tr = window.LUBI_TR;
+
+  let state;
+  let ui;
+  let els = {};
+  let installPrompt = null;
+  let installMode = 'prompt';
+  const INSTALL_DISMISS_KEY = 'lubi.install.dismissed';
+
+  function t(key, vars) {
+    const langCode = state && state.locale ? state.locale : 'de';
+    const dict = ALL_I18N[langCode] || ALL_I18N.de || {};
+    const fallback = ALL_I18N.en || {};
+    let text = dict[key] != null ? dict[key]
+      : fallback[key] != null ? fallback[key]
+      : ALL_I18N.de && ALL_I18N.de[key] != null ? ALL_I18N.de[key] : key;
+    if (vars) {
+      text = text.replace(/\{(\w+)\}/g, function (_, name) {
+        return vars[name] != null ? String(vars[name]) : '';
+      });
+    }
+    return text;
+  }
+
+  const THEME_KEY = 'lubi.theme';
+
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+
+  function setTheme(theme, remember) {
+    const value = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', value);
+    if (remember) {
+      document.documentElement.setAttribute('data-theme-choice', value);
+      try { localStorage.setItem(THEME_KEY, value); } catch (_) {}
+    }
+    updateThemeButton();
+  }
+
+  function toggleTheme() {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark', true);
+  }
+
+  function updateThemeButton() {
+    const button = document.getElementById('themeToggleBtn');
+    if (!button) return;
+    const label = currentTheme() === 'dark' ? t('themeToLight') : t('themeToDark');
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
+  }
+
+  function plural(n, oneKey, manyKey, vars) {
+    const key = Number(n) === 1 ? oneKey : manyKey;
+    return t(key, Object.assign({ n: n }, vars || {}));
+  }
+
+  function cardsLabel(n) {
+    return plural(n, 'oneCard', 'cardsCount', { n: n });
+  }
+
+  function decksLabel(n) {
+    return plural(n, 'oneDeck', 'deckCount', { n: n });
+  }
+
+  function unitsLabel(n) {
+    return plural(n, 'oneUnit', 'unitsCount', { n: n });
+  }
+
+  function defaultState() {
+    return {
+      version: 2,
+      locale: KK.detectUiLocale(),
+      localeChoice: 'auto',
+      decks: [],
+      activity: { byDate: {}, lastDate: '', streak: 0 },
+      settings: {}
+    };
+  }
+
+  function parseStoredState(raw) {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.decks)) {
+      throw new Error('invalid state');
+    }
+    const merged = Object.assign(defaultState(), parsed);
+    merged.activity = Object.assign({ byDate: {}, lastDate: '', streak: 0 }, parsed.activity || {});
+    merged.decks = Array.isArray(parsed.decks) ? parsed.decks : [];
+    merged.localeChoice = parsed.localeChoice === 'auto' ? 'auto' : (KK.normalizeUiLocale(parsed.localeChoice) || '');
+    merged.locale = merged.localeChoice === 'auto'
+      ? KK.detectUiLocale()
+      : (merged.localeChoice || KK.normalizeUiLocale(parsed.locale) || KK.detectUiLocale());
+    return merged;
+  }
+
+  function loadState() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (_) {
+      // Speicher gar nicht lesbar (z. B. gesperrt): leer starten, aber warnen.
+      warnStorageFailed();
+      return defaultState();
+    }
+    if (!raw) {
+      const fresh = defaultState();
+      fresh.decks = [createDemoDeck()];
+      return fresh;
+    }
+    try {
+      return parseStoredState(raw);
+    } catch (_) {
+      // Haupt-Eintrag beschaedigt: Sicherheitskopie versuchen.
+      try {
+        const backup = localStorage.getItem(BACKUP_KEY);
+        if (backup) {
+          const restored = parseStoredState(backup);
+          restored.restoredFromBackup = true;
+          return restored;
+        }
+      } catch (_) {}
+      return defaultState();
+    }
+  }
+
+  let storageWarned = false;
+
+  function warnStorageFailed() {
+    if (storageWarned) return;
+    storageWarned = true;
+    try {
+      UI.toast(t('storageFailed'), 'error');
+    } catch (_) {}
+  }
+
+  function saveState() {
+    let text;
+    try {
+      text = JSON.stringify(state);
+    } catch (_) {
+      warnStorageFailed();
+      return false;
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, text);
+    } catch (_) {
+      // Speicher voll oder gesperrt - der Nutzer muss das wissen, sonst
+      // glaubt er, seine Karten seien gesichert.
+      warnStorageFailed();
+      return false;
+    }
+    // Sicherheitskopie (Fehler hier sind unkritisch)
+    try { localStorage.setItem(BACKUP_KEY, text); } catch (_) {}
+    scheduleBackup();
+    return true;
+  }
+
+  /* ======================================================================
+     Automatische Sicherung in einen Ordner (Chrome / Edge)
+     ====================================================================== */
+  const BACKUP_LAST_KEY = 'lubi.backup.last';
+  const BACKUP_DB = 'lubi.backup';
+  const BACKUP_STORE = 'handles';
+
+  let backupDir = null;
+  let backupTimer = 0;
+  let backupBusy = false;
+
+  function backupSupported() {
+    return typeof window.showDirectoryPicker === 'function';
+  }
+
+  function idb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('no idb')); return; }
+      const req = indexedDB.open(BACKUP_DB, 1);
+      req.onupgradeneeded = function () {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(BACKUP_STORE)) db.createObjectStore(BACKUP_STORE);
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('idb error')); };
+    });
+  }
+
+  function idbGet(key) {
+    return idb().then(function (db) {
+      return new Promise(function (resolve) {
+        const tx = db.transaction(BACKUP_STORE, 'readonly');
+        const req = tx.objectStore(BACKUP_STORE).get(key);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { resolve(null); };
+      });
+    }).catch(function () { return null; });
+  }
+
+  function idbSet(key, value) {
+    return idb().then(function (db) {
+      return new Promise(function (resolve) {
+        const tx = db.transaction(BACKUP_STORE, 'readwrite');
+        tx.objectStore(BACKUP_STORE).put(value, key);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { resolve(false); };
+      });
+    }).catch(function () { return false; });
+  }
+
+  function idbDelete(key) {
+    return idb().then(function (db) {
+      return new Promise(function (resolve) {
+        const tx = db.transaction(BACKUP_STORE, 'readwrite');
+        tx.objectStore(BACKUP_STORE).delete(key);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { resolve(false); };
+      });
+    }).catch(function () { return false; });
+  }
+
+  function backupFileName(date) {
+    const d = date || new Date();
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    return 'lubi-sicherung-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.lub';
+  }
+
+  async function dirPermission(handle, request) {
+    if (!handle) return 'denied';
+    const opts = { mode: 'readwrite' };
+    try {
+      if (typeof handle.queryPermission === 'function') {
+        let state = await handle.queryPermission(opts);
+        if (state === 'granted') return 'granted';
+        if (state === 'prompt' && request && typeof handle.requestPermission === 'function') {
+          state = await handle.requestPermission(opts);
+        }
+        return state;
+      }
+      return 'granted';
+    } catch (_) {
+      return 'denied';
+    }
+  }
+
+  async function writeBackupTo(dir) {
+    const decks = (state.decks || []).filter(function (deck) {
+      return deck && Array.isArray(deck.cards) && deck.cards.length > 0;
+    });
+    if (!decks.length) throw new Error('no decks');
+    const bytes = await LUB.encryptLub(decks, { password: '' });
+    const name = backupFileName();
+    const write = async function (fileName) {
+      const handle = await dir.getFileHandle(fileName, { create: true });
+      const stream = await handle.createWritable();
+      await stream.write(bytes);
+      await stream.close();
+    };
+    await write(name);
+    try { await write('lubi-sicherung-aktuell.lub'); } catch (_) {}
+    try { localStorage.setItem(BACKUP_LAST_KEY, String(Date.now())); } catch (_) {}
+    return name;
+  }
+
+  async function runBackup(manual) {
+    if (!backupDir || backupBusy) return false;
+    backupBusy = true;
+    try {
+      const permission = await dirPermission(backupDir, !!manual);
+      if (permission !== 'granted') {
+        renderBackupBar();
+        return false;
+      }
+      const name = await writeBackupTo(backupDir);
+      renderBackupBar();
+      if (manual) UI.toast(t('backupDone', { file: name }), 'success');
+      return true;
+    } catch (err) {
+      renderBackupBar();
+      if (manual) UI.toast(err && err.message === 'no decks' ? t('backupNoDecks') : t('backupFailed'), 'error');
+      return false;
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  function scheduleBackup() {
+    if (!backupDir || !backupSupported()) return;
+    clearTimeout(backupTimer);
+    backupTimer = window.setTimeout(function () { runBackup(false); }, 4000);
+  }
+
+  function renderBackupBar() {
+    if (!els.backupBar) return;
+    if (!backupSupported()) {
+      els.backupBar.hidden = false;
+      els.backupBar.classList.remove('is-on');
+      els.backupBar.classList.add('is-warn');
+      els.backupStatus.textContent = t('backupUnsupported');
+      els.backupChooseBtn.hidden = true;
+      els.backupNowBtn.hidden = true;
+      els.backupForgetBtn.hidden = true;
+      return;
+    }
+    els.backupBar.hidden = false;
+    els.backupChooseBtn.hidden = false;
+    els.backupNowBtn.hidden = !backupDir;
+    els.backupForgetBtn.hidden = !backupDir;
+    if (!backupDir) {
+      els.backupBar.classList.remove('is-on', 'is-warn');
+      els.backupStatus.textContent = t('backupOff');
+      return;
+    }
+    els.backupBar.classList.add('is-on');
+    els.backupBar.classList.remove('is-warn');
+    els.backupStatus.textContent = t('backupReady', { folder: backupDir.name || '' });
+  }
+
+  async function loadBackupDir() {
+    if (!backupSupported()) return;
+    backupDir = await idbGet('dir');
+    renderBackupBar();
+    if (backupDir) runBackup(false);
+  }
+
+  async function chooseBackupDir() {
+    if (!backupSupported()) { UI.toast(t('backupUnsupported'), 'error'); return; }
+    try {
+      const dir = await window.showDirectoryPicker({ id: 'lubi-backup', mode: 'readwrite', startIn: 'documents' });
+      const permission = await dirPermission(dir, true);
+      if (permission !== 'granted') return;
+      backupDir = dir;
+      await idbSet('dir', dir);
+      renderBackupBar();
+      await runBackup(true);
+    } catch (err) {
+      // Abbruch durch den Nutzer ist kein Fehler
+    }
+  }
+
+  async function forgetBackupDir() {
+    backupDir = null;
+    await idbDelete('dir');
+    renderBackupBar();
+  }
+
+  function createDemoDeck() {
+    return {
+      id: KK.uid('deck'),
+      name: 'Alltag & Gefühle',
+      description: 'Ein kleines Beispielpaket zum Ausprobieren.',
+      createdAt: Date.now(),
+      progress: null,
+      cards: DEMO_CARDS.map(function (pair) {
+        return { id: KK.uid('card'), type: 'normal_card', front: pair[0], back: pair[1] };
+      })
+    };
+  }
+
+  function blankCard() {
+    return { id: KK.uid('card'), type: 'normal_card', front: '', back: '' };
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function deckById(id) {
+    return state.decks.find(function (deck) { return deck.id === id; }) || null;
+  }
+
+  function cardCount(deck) {
+    return (deck.cards || []).filter(function (card) {
+      return String(card.front || '').trim() && String(card.back || '').trim();
+    }).length;
+  }
+
+  function totalCards() {
+    return state.decks.reduce(function (sum, deck) { return sum + cardCount(deck); }, 0);
+  }
+
+  function getStreak() {
+    const today = KK.dateKey();
+    const yesterday = KK.dateKey(new Date(Date.now() - 86400000));
+    if (state.activity.lastDate === today || state.activity.lastDate === yesterday) {
+      return state.activity.streak || 0;
+    }
+    return 0;
+  }
+
+  function recordReview() {
+    const today = KK.dateKey();
+    const yesterday = KK.dateKey(new Date(Date.now() - 86400000));
+    if (state.activity.lastDate !== today) {
+      state.activity.streak = state.activity.lastDate === yesterday ? (state.activity.streak || 0) + 1 : 1;
+      state.activity.lastDate = today;
+    }
+    state.activity.byDate[today] = (state.activity.byDate[today] || 0) + 1;
+    saveState();
+  }
+
+  function uniqueDeckName(name) {
+    const base = String(name || 'Import').trim() || 'Import';
+    const names = state.decks.map(function (deck) { return deck.name.toLowerCase(); });
+    if (names.indexOf(base.toLowerCase()) === -1) return base;
+    let counter = 2;
+    let candidate = base + ' (' + counter + ')';
+    while (names.indexOf(candidate.toLowerCase()) !== -1) {
+      counter += 1;
+      candidate = base + ' (' + counter + ')';
+    }
+    return candidate;
+  }
+
+  function makeDeckFromImport(raw) {
+    return {
+      id: KK.uid('deck'),
+      name: uniqueDeckName(raw.name),
+      description: raw.description || '',
+      createdAt: Date.now(),
+      progress: null,
+      cards: (raw.cards || []).map(function (card) {
+        return {
+          id: KK.uid('card'),
+          type: card.type || 'normal_card',
+          front: String(card.front || '').trim(),
+          back: String(card.back || '').trim()
+        };
+      })
+    };
+  }
+
+  /* ======================================================================
+     Übersetzungen anwenden
+     ====================================================================== */
+  function applyTranslations() {
+    document.documentElement.lang = KK.bcp47(state.locale);
+    document.title = t('pageTitle');
+    updateLanguageSelect();
+    $$('[data-i18n]').forEach(function (el) {
+      el.textContent = t(el.getAttribute('data-i18n'));
+    });
+    $$('[data-i18n-html]').forEach(function (el) {
+      el.innerHTML = t(el.getAttribute('data-i18n-html'));
+    });
+    $$('[data-i18n-placeholder]').forEach(function (el) {
+      el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
+    });
+    renderAiPrompt();
+    renderInstallBanner();
+    renderBackupBar();
+    updateThemeButton();
+  }
+
+  function updateLanguageSelect() {
+    const select = $('#uiLangSelect');
+    if (!select) return;
+    // Auf schmalen Handys nur die Kurzcodes, damit der App-Name Platz hat.
+    const compact = window.innerWidth <= 470;
+    const wanted = state.localeChoice || state.locale;
+    select.innerHTML = '<option value="auto"></option>' +
+      KK.UI_LANGUAGES.map(function (lang) {
+        return '<option value="' + lang.code + '">' + escape(compact ? lang.short : lang.label) + '</option>';
+      }).join('');
+    const autoOption = select.querySelector('option[value="auto"]');
+    if (autoOption) autoOption.textContent = compact ? 'Auto' : t('langAuto');
+    select.value = wanted === 'auto' ? 'auto' : (KK.normalizeUiLocale(wanted) || state.locale);
+    if (!select.value) select.value = state.locale;
+    select.title = t('uiLanguage');
+  }
+
+  function setLocale(choice) {
+    const value = String(choice == null ? '' : choice);
+    state.localeChoice = value === 'auto' ? 'auto' : (KK.normalizeUiLocale(value) || 'auto');
+    state.locale = state.localeChoice === 'auto' ? KK.detectUiLocale() : state.localeChoice;
+    ui.promptLang = state.locale === 'en' ? 'en' : 'de';
+    saveState();
+    applyTranslations();
+    renderCurrentView();
+    if (ui.view === 'study' && ui.study && ui.study.active) renderStudySession();
+    if (ui.view === 'test' && ui.test && ui.test.active) renderTestSession();
+  }
+
+  /* ======================================================================
+     App installieren (Handy / Tablet / PWA)
+     ====================================================================== */
+  function isStandaloneApp() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+  }
+
+  function isIosDevice() {
+    const ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isTouchDevice() {
+    return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      /Android|iPad|iPhone|iPod|Mobile/i.test(navigator.userAgent || '');
+  }
+
+  function installDismissedRecently() {
+    try {
+      const stamp = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || 0);
+      return stamp > 0 && Date.now() - stamp < 30 * 24 * 60 * 60 * 1000;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function markInstallDismissed() {
+    try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch (_) {}
+  }
+
+  function renderInstallBanner() {
+    if (!els.installBanner) return;
+    const textKey = installMode === 'ios' ? 'installIosText'
+      : installMode === 'manual' ? 'installManualText'
+      : 'installText';
+    els.installBannerTitle.textContent = t('installTitle');
+    els.installBannerText.textContent = t(textKey);
+    els.installBannerAction.textContent = t('installAction');
+    els.installBannerAction.hidden = installMode !== 'prompt';
+    els.installBannerClose.setAttribute('aria-label', t('installClose'));
+  }
+
+  function showInstallBanner(mode) {
+    installMode = mode || 'prompt';
+    renderInstallBanner();
+    if (!els.installBanner) return;
+    els.installBanner.hidden = false;
+    document.body.classList.add('has-install-banner');
+  }
+
+  function hideInstallBanner() {
+    if (els.installBanner) els.installBanner.hidden = true;
+    document.body.classList.remove('has-install-banner');
+  }
+
+  function requestInstall() {
+    if (isStandaloneApp()) {
+      UI.toast(t('installAlready'));
+      return;
+    }
+    if (installPrompt) {
+      showInstallBanner('prompt');
+      return;
+    }
+    if (isIosDevice()) {
+      showInstallBanner('ios');
+      return;
+    }
+    if (isTouchDevice()) {
+      showInstallBanner('manual');
+      return;
+    }
+    UI.toast(t('installUnavailable'), 'error');
+  }
+
+  function setupInstall() {
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      installPrompt = event;
+      if (isTouchDevice() && !isStandaloneApp() && !installDismissedRecently()) {
+        showInstallBanner('prompt');
+      }
+    });
+
+    window.addEventListener('appinstalled', function () {
+      installPrompt = null;
+      hideInstallBanner();
+      UI.toast(t('installDone'));
+    });
+
+    if (isIosDevice() && !isStandaloneApp() && !installDismissedRecently()) {
+      window.setTimeout(function () {
+        if (!installPrompt) showInstallBanner('ios');
+      }, 2600);
+    }
+  }
+
+
+  function cacheElements() {
+    els = {
+      statsRow: $('#statsRow'),
+      deckGrid: $('#deckGrid'),
+      deckCountLabel: $('#deckCountLabel'),
+      deckSearch: $('#deckSearch'),
+      langSelect: $('#uiLangSelect'),
+      studySetup: $('#studySetup'),
+      studySession: $('#studySession'),
+      studyFinish: $('#studyFinish'),
+      studyDeckLabel: $('#studyDeckLabel'),
+      studySetupTitle: $('#studySetupTitle'),
+      studyGoalValue: $('#studyGoalValue'),
+      studyDirection: $('#studyDirection'),
+      studyShuffle: $('#studyShuffle'),
+      studySetupMeta: $('#studySetupMeta'),
+      startStudyBtn: $('#startStudyBtn'),
+      studyProgressBar: $('#studyProgressBar'),
+      studyProgressText: $('#studyProgressText'),
+      studyCardCounter: $('#studyCardCounter'),
+      studyStreakPill: $('#studyStreakPill'),
+      studyFrontLang: $('#studyFrontLang'),
+      studyFrontText: $('#studyFrontText'),
+      studyBackLang: $('#studyBackLang'),
+      studyBackText: $('#studyBackText'),
+      studyAnswerDivider: $('#studyAnswerDivider'),
+      studyAnswerBlock: $('#studyAnswerBlock'),
+      studyRevealBtn: $('#studyRevealBtn'),
+      studyGradeActions: $('#studyGradeActions'),
+      studyWrongBtn: $('#studyWrongBtn'),
+      studyRightBtn: $('#studyRightBtn'),
+      studyStreakDots: $('#studyStreakDots'),
+      flashcard: $('#flashcard'),
+      studyFinishText: $('#studyFinishText'),
+      finishCards: $('#finishCards'),
+      finishAnswers: $('#finishAnswers'),
+      finishTime: $('#finishTime'),
+      testSetup: $('#testSetup'),
+      testSession: $('#testSession'),
+      testResult: $('#testResult'),
+      testCount: $('#testCount'),
+      testDeckList: $('#testDeckList'),
+      testSelectionMeta: $('#testSelectionMeta'),
+      testDirection: $('#testDirection'),
+      startTestBtn: $('#startTestBtn'),
+      testProgressBar: $('#testProgressBar'),
+      testProgressText: $('#testProgressText'),
+      testDeckBadge: $('#testDeckBadge'),
+      testQuestionCounter: $('#testQuestionCounter'),
+      testPromptLang: $('#testPromptLang'),
+      testPromptText: $('#testPromptText'),
+      testInstruction: $('#testInstruction'),
+      testAnswerForm: $('#testAnswerForm'),
+      testAnswerInput: $('#testAnswerInput'),
+      testBeforeSubmit: $('#testBeforeSubmit'),
+      testFeedback: $('#testFeedback'),
+      scoreRing: $('#scoreRing'),
+      scoreValue: $('#scoreValue'),
+      resultTitle: $('#resultTitle'),
+      resultText: $('#resultText'),
+      retryMistakesBtn: $('#retryMistakesBtn'),
+      resultReview: $('#resultReview'),
+      reviewList: $('#reviewList'),
+      editorTitle: $('#editorTitle'),
+      editorName: $('#editorName'),
+      editorDescription: $('#editorDescription'),
+      editorCardCount: $('#editorCardCountMeta'),
+      editorSavedBadge: $('#editorSavedBadge'),
+      deleteDeckBtn: $('#deleteDeckBtn'),
+      cardEditorList: $('#cardEditorList'),
+      importPreview: $('#importPreview'),
+      importSummary: $('#importSummary'),
+      importFileInput: $('#importFileInput'),
+      importPasteArea: $('#importPasteArea'),
+      dropzone: $('#dropzone'),
+      importConfirmBtn: $('#importConfirmBtn'),
+      importFilePane: $('#importFilePane'),
+      importPastePane: $('#importPastePane'),
+      aiPromptText: $('#aiPromptText'),
+      formatExample: $('#formatExample'),
+      exportDeckName: $('#exportDeckName'),
+      exportPassword: $('#exportPassword'),
+      exportPasswordWrap: $('#exportPasswordWrap'),
+      downloadExportBtn: $('#downloadExportBtn'),
+      installBanner: $('#installBanner'),
+      installBannerTitle: $('#installBannerTitle'),
+      installBannerText: $('#installBannerText'),
+      installBannerAction: $('#installBannerAction'),
+      installBannerClose: $('#installBannerClose'),
+      backupBar: $('#backupBar'),
+      backupStatus: $('#backupStatus'),
+      backupChooseBtn: $('#backupChooseBtn'),
+      backupNowBtn: $('#backupNowBtn'),
+      backupForgetBtn: $('#backupForgetBtn')
+    };
+  }
+
+  function init() {
+    state = loadState();
+    const restoredFromBackup = state && state.restoredFromBackup;
+    if (restoredFromBackup) delete state.restoredFromBackup;
+    ui = {
+      view: 'library',
+      search: '',
+      studyDeckId: null,
+      study: null,
+      studyFinishStats: null,
+      studySettings: { goal: 3, shuffle: true, direction: 'front' },
+      test: null,
+      testResult: null,
+      testSettings: { selected: [], count: 'all', direction: 'front' },
+      editor: null,
+      importData: { decks: [], fileName: '', buffer: null, needsPassword: false, error: '' },
+      exportDeckId: null,
+      promptLang: state.locale === 'en' ? 'en' : 'de'
+    };
+    cacheElements();
+    bindEvents();
+    applyTranslations();
+    showView('library');
+    updateThemeButton();
+    window.addEventListener('resize', UI.debounce(function () {
+      updateLanguageSelect();
+    }, 200));
+    // Systemwechsel nur uebernehmen, solange der Nutzer "auto" nicht
+    // selbst ueberschrieben hat.
+    if (window.matchMedia) {
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = function (event) {
+        let choice = 'auto';
+        try { choice = localStorage.getItem(THEME_KEY) || 'auto'; } catch (_) {}
+        if (choice !== 'auto') return;
+        setTheme(event.matches ? 'dark' : 'light', false);
+      };
+      if (media.addEventListener) media.addEventListener('change', onChange);
+      else if (media.addListener) media.addListener(onChange);
+    }
+    if (restoredFromBackup) {
+      // Haupt-Eintrag sofort wieder reparieren, damit der naechste Start
+      // nicht erneut auf die Sicherung zurueckgreifen muss.
+      saveState();
+      UI.toast(t('storageRestored'), 'info');
+    }
+    loadBackupDir();
+  }
+
+  function showView(name) {
+    ui.view = name;
+    $$('.view').forEach(function (view) {
+      view.classList.toggle('lubi-view--active', view.id === 'view-' + name);
+    });
+    $$('[data-lubi-nav]').forEach(function (link) {
+      link.classList.toggle('is-active', link.getAttribute('data-lubi-nav') === name);
+    });
+    renderCurrentView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function renderCurrentView() {
+    if (ui.view === 'library') renderLibrary();
+    else if (ui.view === 'study') renderStudy();
+    else if (ui.view === 'test') renderTest();
+    else if (ui.view === 'editor') renderEditor();
+  }
+
+  function resetStudy() {
+    ui.study = null;
+    ui.studyFinishStats = null;
+  }
+
+  function resetTest() {
+    ui.test = null;
+    ui.testResult = null;
+  }
+
+  /* ======================================================================
+     Bibliothek
+     ====================================================================== */
+  function icon(name) {
+    const icons = {
+      layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>',
+      cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="13" height="17" rx="2.5"/><path d="M8 1.8h10.5A1.5 1.5 0 0 1 20 3.3v13.2"/><path d="M8 9h5M8 13h4"/></svg>',
+      check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>',
+      flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-2.8 7-6.5 0-3-1.8-5.3-4.1-7.4-.6 2-1.7 3-2.9 3.5.2-3.1-1.1-6.2-3.5-8.1.1 3.3-1.6 5.1-2.8 7.2C5 12.4 5 14.1 5 15.5 5 19.2 7.6 22 12 22Z"/></svg>',
+      book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5Z"/></svg>',
+      edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z"/></svg>',
+      download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+      trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>',
+      plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+    };
+    return icons[name] || '';
+  }
+
+  function renderStats() {
+    const today = state.activity.byDate[KK.dateKey()] || 0;
+    const stats = [
+      { icon: 'layers', value: state.decks.length, label: t('statDecks') },
+      { icon: 'cards', value: totalCards(), label: t('statCards') },
+      { icon: 'check', value: today, label: t('statToday') },
+      { icon: 'flame', value: getStreak(), label: t('statStreak') }
+    ];
+    els.statsRow.innerHTML = stats.map(function (stat) {
+      return '<div class="stat-card"><span class="stat-card__icon">' + icon(stat.icon) + '</span><div><div class="stat-card__value">' + stat.value + '</div><div class="stat-card__label">' + escape(stat.label) + '</div></div></div>';
+    }).join('');
+  }
+
+  function renderLibrary() {
+    renderStats();
+    renderDeckGrid();
+    if (els.deckCountLabel) els.deckCountLabel.textContent = decksLabel(state.decks.length);
+  }
+
+  function renderDeckGrid() {
+    const query = String(ui.search || '').trim().toLowerCase();
+    const filtered = state.decks.filter(function (deck) {
+      if (!query) return true;
+      const haystack = [
+        deck.name,
+        deck.description,
+        (deck.cards || []).map(function (card) { return card.front + ' ' + card.back; }).join(' ')
+      ].join(' ').toLowerCase();
+      return haystack.indexOf(query) !== -1;
+    });
+
+    if (!state.decks.length) {
+      els.deckGrid.innerHTML = emptyStateMarkup(t('emptyTitle'), t('emptyText'), t('emptyAction'), true);
+      return;
+    }
+    if (!filtered.length) {
+      els.deckGrid.innerHTML = emptyStateMarkup(t('noResultsTitle'), t('noResultsText'), '', false);
+      return;
+    }
+
+    els.deckGrid.innerHTML = filtered.map(function (deck) {
+      const count = cardCount(deck);
+      const color = DECK_COLORS[state.decks.indexOf(deck) % DECK_COLORS.length];
+      const progress = deck.progress && deck.progress.total ? deck.progress : null;
+      const percent = progress ? Math.round((progress.mastered / progress.total) * 100) : 0;
+      const progressLabel = progress
+        ? t('lastRound', { mastered: progress.mastered, total: progress.total })
+        : t('notStudied');
+      const disabled = count ? '' : ' disabled';
+      return [
+        '<article class="deck-card" style="--deck-color:' + color + '">',
+        '  <div class="deck-card__top">',
+        '    <span class="deck-card__icon">' + icon('book') + '</span>',
+        '    <div class="deck-card__menu">',
+        '      <button class="icon-btn" type="button" data-lubi-action="edit-deck" data-id="' + deck.id + '" title="' + escape(t('edit')) + '" aria-label="' + escape(t('edit')) + '">' + icon('edit') + '</button>',
+        '      <button class="icon-btn" type="button" data-lubi-action="export-deck" data-id="' + deck.id + '" title="' + escape(t('export')) + '" aria-label="' + escape(t('export')) + '">' + icon('download') + '</button>',
+        '      <button class="icon-btn icon-btn--danger" type="button" data-lubi-action="delete-deck-from-card" data-id="' + deck.id + '" title="' + escape(t('delete')) + '" aria-label="' + escape(t('delete')) + '">' + icon('trash') + '</button>',
+        '    </div>',
+        '  </div>',
+        '  <h3>' + escape(deck.name) + '</h3>',
+        '  <p class="deck-card__meta">' + escape(cardsLabel(count)) + '</p>',
+        '  <div class="deck-card__progress">',
+        '    <div class="deck-card__progress-head"><span>' + escape(progressLabel) + '</span><span>' + percent + '%</span></div>',
+        '    <div class="progress-track"><div class="progress-track__bar" style="width:' + percent + '%"></div></div>',
+        '  </div>',
+        '  <div class="deck-card__actions">',
+        '    <button class="btn" type="button" data-lubi-action="study-deck" data-id="' + deck.id + '"' + disabled + '>' + escape(t('learn')) + '</button>',
+        '    <button class="btn btn--ghost" type="button" data-lubi-action="test-deck" data-id="' + deck.id + '"' + disabled + '>' + escape(t('test')) + '</button>',
+        '  </div>',
+        '</article>'
+      ].join('');
+    }).join('');
+  }
+
+  function emptyStateMarkup(title, text, actionLabel, withAction) {
+    return [
+      '<div class="empty-state" style="grid-column:1/-1">',
+      '  <span class="empty-state__art">' + icon('cards') + '</span>',
+      '  <h3>' + escape(title) + '</h3>',
+      '  <p>' + escape(text) + '</p>',
+      withAction && actionLabel ? '  <button class="btn btn--primary" type="button" data-lubi-action="new-deck">' + escape(actionLabel) + '</button>' : '',
+      '</div>'
+    ].join('');
+  }
+
+  async function deleteDeckById(id) {
+    const deck = deckById(id);
+    if (!deck) return;
+    const ok = await UI.confirm({
+      title: t('deleteDeckTitle'),
+      message: t('deleteDeckText', { name: deck.name }),
+      confirmText: t('deleteDeckConfirm'),
+      cancelText: t('cancel'),
+      danger: true
+    });
+    if (!ok) return;
+    state.decks = state.decks.filter(function (item) { return item.id !== id; });
+    if (ui.studyDeckId === id) resetStudy();
+    saveState();
+    renderLibrary();
+    UI.toast(t('deckDeleted'));
+  }
+
+  /* ======================================================================
+     Lernen
+     ====================================================================== */
+  function openStudy(id) {
+    const deck = deckById(id);
+    if (!deck) return;
+    if (!cardCount(deck)) {
+      UI.toast(t('studyDeckEmpty'), 'error');
+      return;
+    }
+    ui.studyDeckId = id;
+    ui.study = null;
+    ui.studyFinishStats = null;
+    showView('study');
+  }
+
+  function renderStudy() {
+    const deck = deckById(ui.studyDeckId);
+    if (!deck) {
+      showView('library');
+      return;
+    }
+    els.studyDeckLabel.textContent = deck.name;
+    if (ui.study && ui.study.active) {
+      els.studySetup.hidden = true;
+      els.studyFinish.hidden = true;
+      els.studySession.hidden = false;
+      renderStudySession();
+    } else if (ui.studyFinishStats) {
+      els.studySetup.hidden = true;
+      els.studySession.hidden = true;
+      els.studyFinish.hidden = false;
+      renderStudyFinish();
+    } else {
+      els.studySession.hidden = true;
+      els.studyFinish.hidden = true;
+      els.studySetup.hidden = false;
+      renderStudySetup();
+    }
+  }
+
+  function renderStudySetup() {
+    const deck = deckById(ui.studyDeckId);
+    if (!deck) return;
+    const count = cardCount(deck);
+    els.studySetupTitle.textContent = t('studySetupTitle', { name: deck.name });
+    els.studyGoalValue.textContent = String(ui.studySettings.goal);
+    els.studyShuffle.checked = !!ui.studySettings.shuffle;
+    els.studySetupMeta.innerHTML = '<strong>' + count + '</strong> ' + escape(count === 1 ? t('cardWord') : t('cardsWord'));
+    els.startStudyBtn.disabled = count === 0;
+    renderStudyDirectionButtons();
+  }
+
+  function renderStudyDirectionButtons() {
+    const options = [
+      { id: 'front', label: t('directionFrontBack') },
+      { id: 'back', label: t('directionBackFront') },
+      { id: 'mixed', label: t('dirMixed') }
+    ];
+    els.studyDirection.innerHTML = options.map(function (option) {
+      return '<button class="segmented__btn' + (ui.studySettings.direction === option.id ? ' is-active' : '') + '" type="button" data-study-direction="' + option.id + '">' + escape(option.label) + '</button>';
+    }).join('');
+  }
+
+  function adjustGoal(delta) {
+    ui.studySettings.goal = KK.clamp((ui.studySettings.goal || 3) + delta, 1, 10);
+    if (els.studyGoalValue) els.studyGoalValue.textContent = String(ui.studySettings.goal);
+  }
+
+  function startStudy() {
+    const deck = deckById(ui.studyDeckId);
+    if (!deck) return;
+    const cards = (deck.cards || []).filter(function (card) {
+      return String(card.front || '').trim() && String(card.back || '').trim();
+    });
+    if (!cards.length) {
+      UI.toast(t('studyDeckEmpty'), 'error');
+      return;
+    }
+    const cardsById = {};
+    cards.forEach(function (card) { cardsById[card.id] = card; });
+    const ids = cards.map(function (card) { return card.id; });
+    ui.studyFinishStats = null;
+    ui.study = {
+      deckId: deck.id,
+      deckName: deck.name,
+      goal: KK.clamp(ui.studySettings.goal || 3, 1, 10),
+      direction: ui.studySettings.direction || 'front',
+      shuffle: !!ui.studySettings.shuffle,
+      total: cards.length,
+      cardsById: cardsById,
+      queue: ui.studySettings.shuffle ? KK.shuffleArray(ids) : ids.slice(),
+      streaks: {},
+      mastered: [],
+      currentId: null,
+      currentDir: 'front',
+      revealed: false,
+      locked: false,
+      answers: 0,
+      correct: 0,
+      wrong: 0,
+      startedAt: Date.now(),
+      active: true
+    };
+    cards.forEach(function (card) { ui.study.streaks[card.id] = 0; });
+    nextStudyCard();
+  }
+
+  function nextStudyCard() {
+    const study = ui.study;
+    if (!study || !study.active) return;
+    if (!study.queue.length) {
+      const remaining = Object.keys(study.cardsById).filter(function (id) {
+        return study.mastered.indexOf(id) === -1;
+      });
+      if (!remaining.length) {
+        finishStudy();
+        return;
+      }
+      study.queue = study.shuffle === false ? remaining : KK.shuffleArray(remaining);
+    }
+    const id = study.queue.shift();
+    study.currentId = id;
+    study.currentDir = study.direction === 'mixed'
+      ? (Math.random() < 0.5 ? 'front' : 'back')
+      : study.direction;
+    study.revealed = false;
+    study.locked = false;
+    renderStudySession();
+  }
+
+  function renderStudySession() {
+    const study = ui.study;
+    if (!study || !study.active) return;
+    const card = study.cardsById[study.currentId];
+    if (!card) return;
+
+    els.studySetup.hidden = true;
+    els.studyFinish.hidden = true;
+    els.studySession.hidden = false;
+
+    const frontSide = study.currentDir !== 'back';
+    const promptText = frontSide ? card.front : card.back;
+    const answerText = frontSide ? card.back : card.front;
+    const streak = study.streaks[study.currentId] || 0;
+    const mastered = study.mastered.length;
+
+    els.studyProgressBar.style.width = (mastered / study.total * 100) + '%';
+    els.studyProgressText.textContent = t('studyProgress', { mastered: mastered, total: study.total });
+    els.studyCardCounter.textContent = t('studyRemaining', { n: study.total - mastered });
+    els.studyStreakPill.textContent = t('studyStreak', { n: streak, goal: study.goal });
+    els.studyFrontLang.textContent = frontSide ? t('question') : t('answer');
+    els.studyFrontText.textContent = promptText;
+    els.studyBackLang.textContent = frontSide ? t('answer') : t('question');
+    els.studyBackText.textContent = answerText;
+    els.studyAnswerDivider.hidden = !study.revealed;
+    els.studyAnswerBlock.hidden = !study.revealed;
+    els.studyRevealBtn.hidden = study.revealed;
+    els.studyGradeActions.hidden = !study.revealed;
+    els.flashcard.classList.remove('is-right', 'is-wrong');
+
+    let dots = '';
+    for (let i = 0; i < study.goal; i += 1) {
+      dots += '<span class="streak-dot' + (i < streak ? ' is-filled' : '') + '"></span>';
+    }
+    els.studyStreakDots.innerHTML = dots;
+  }
+
+  function revealStudyAnswer() {
+    if (!ui.study || !ui.study.active || ui.study.revealed || ui.study.locked) return;
+    ui.study.revealed = true;
+    renderStudySession();
+    if (els.studyRightBtn && !els.studyRightBtn.hidden) {
+      try { els.studyRightBtn.focus(); } catch (_) {}
+    }
+  }
+
+  function gradeStudy(known) {
+    const study = ui.study;
+    if (!study || !study.active || !study.revealed || study.locked) return;
+    study.locked = true;
+    const id = study.currentId;
+    recordReview();
+    els.flashcard.classList.add(known ? 'is-right' : 'is-wrong');
+    els.studyWrongBtn.disabled = true;
+    els.studyRightBtn.disabled = true;
+    setTimeout(function () {
+      if (ui.study !== study || !study.active) return;
+      study.answers += 1;
+      const currentStreak = study.streaks[id] || 0;
+      if (known) {
+        study.correct += 1;
+        const nextStreak = currentStreak + 1;
+        study.streaks[id] = nextStreak;
+        if (nextStreak >= study.goal) {
+          if (study.mastered.indexOf(id) === -1) study.mastered.push(id);
+        } else {
+          study.queue.push(id);
+        }
+      } else {
+        study.wrong += 1;
+        study.streaks[id] = 0;
+        study.queue.push(id);
+      }
+      els.studyWrongBtn.disabled = false;
+      els.studyRightBtn.disabled = false;
+      if (study.mastered.length >= study.total) finishStudy();
+      else nextStudyCard();
+    }, 240);
+  }
+
+  function finishStudy() {
+    const study = ui.study;
+    if (!study) return;
+    study.active = false;
+    const stats = {
+      cards: study.total,
+      answers: study.answers,
+      correct: study.correct,
+      wrong: study.wrong,
+      time: Date.now() - study.startedAt,
+      goal: study.goal,
+      deckId: study.deckId
+    };
+    const deck = deckById(study.deckId);
+    if (deck) {
+      deck.progress = { mastered: study.total, total: study.total, date: Date.now() };
+      saveState();
+    }
+    ui.study = null;
+    ui.studyFinishStats = stats;
+    renderStudy();
+  }
+
+  function renderStudyFinish() {
+    const stats = ui.studyFinishStats;
+    if (!stats) return;
+    els.studyFinishText.textContent = t('studyFinishText', { goal: stats.goal });
+    els.finishCards.textContent = String(stats.cards);
+    els.finishAnswers.textContent = String(stats.answers);
+    els.finishTime.textContent = KK.formatDuration(stats.time);
+  }
+
+  async function handleStudyBack() {
+    if (ui.study && ui.study.active) {
+      const ok = await UI.confirm({
+        title: t('studyExitTitle'),
+        message: t('studyExitText'),
+        confirmText: t('leave'),
+        cancelText: t('stay'),
+        danger: true
+      });
+      if (!ok) return;
+    }
+    resetStudy();
+    showView('library');
+  }
+
+  /* ======================================================================
+     Test
+     ====================================================================== */
+  function showTestSetup() {
+    resetTest();
+    if (ui.view !== 'test') showView('test');
+    else renderTest();
+  }
+
+  function openTestWithDeck(id) {
+    const deck = deckById(id);
+    if (!deck || !cardCount(deck)) {
+      UI.toast(t('studyDeckEmpty'), 'error');
+      return;
+    }
+    ui.testSettings.selected = [id];
+    resetTest();
+    showView('test');
+  }
+
+  function renderTest() {
+    if (ui.test && ui.test.active) {
+      els.testSetup.hidden = true;
+      els.testResult.hidden = true;
+      els.testSession.hidden = false;
+      renderTestSession();
+    } else if (ui.testResult) {
+      els.testSetup.hidden = true;
+      els.testSession.hidden = true;
+      els.testResult.hidden = false;
+      renderTestResult();
+    } else {
+      els.testSession.hidden = true;
+      els.testResult.hidden = true;
+      els.testSetup.hidden = false;
+      renderTestSetup();
+    }
+  }
+
+  function renderTestSetup() {
+    ui.testSettings.selected = ui.testSettings.selected.filter(function (id) {
+      const deck = deckById(id);
+      return deck && cardCount(deck) > 0;
+    });
+    els.testCount.value = ui.testSettings.count || 'all';
+    renderTestDeckList();
+    renderTestDirectionButtons();
+
+    const selectedDecks = ui.testSettings.selected.map(deckById).filter(Boolean);
+    const selectedCards = selectedDecks.reduce(function (sum, deck) { return sum + cardCount(deck); }, 0);
+    if (selectedDecks.length) {
+      els.testSelectionMeta.textContent = t('testSelected', { decks: unitsLabel(selectedDecks.length), cards: cardsLabel(selectedCards) });
+    } else {
+      els.testSelectionMeta.textContent = t('testSelectHint');
+    }
+    els.startTestBtn.disabled = selectedCards === 0;
+
+    const allWithCards = state.decks.filter(function (deck) { return cardCount(deck) > 0; });
+    const allSelected = allWithCards.length > 0 && allWithCards.every(function (deck) {
+      return ui.testSettings.selected.indexOf(deck.id) !== -1;
+    });
+    const selectAllBtn = $('[data-lubi-action="test-select-all"]');
+    if (selectAllBtn) selectAllBtn.textContent = allSelected ? t('deselectAll') : t('selectAll');
+  }
+
+  function renderTestDeckList() {
+    if (!state.decks.length) {
+      els.testDeckList.innerHTML = '<div class="test-empty"><strong>' + escape(t('testNoDecksTitle')) + '</strong><br>' + escape(t('testNoDecksText')) + '<br><button class="btn btn--primary btn--sm" type="button" data-lubi-action="new-deck" style="margin-top:14px">' + escape(t('newDeck')) + '</button></div>';
+      return;
+    }
+    els.testDeckList.innerHTML = state.decks.map(function (deck, index) {
+      const count = cardCount(deck);
+      const selected = ui.testSettings.selected.indexOf(deck.id) !== -1;
+      const color = DECK_COLORS[index % DECK_COLORS.length];
+      return [
+        '<label class="deck-check' + (selected ? ' is-selected' : '') + '" style="--deck-color:' + color + '">',
+        '  <input type="checkbox" data-lubi-deck-id="' + deck.id + '"' + (selected ? ' checked' : '') + (count ? '' : ' disabled') + '>',
+        '  <span class="deck-check__dot"></span>',
+        '  <span class="deck-check__body">',
+        '    <span class="deck-check__name">' + escape(deck.name) + '</span>',
+        '    <span class="deck-check__meta">' + escape(cardsLabel(count)) + '</span>',
+        '  </span>',
+        '</label>'
+      ].join('');
+    }).join('');
+  }
+
+  function renderTestDirectionButtons() {
+    const options = [
+      { id: 'front', label: t('directionFrontBack') },
+      { id: 'back', label: t('directionBackFront') },
+      { id: 'mixed', label: t('dirMixed') }
+    ];
+    els.testDirection.innerHTML = options.map(function (option) {
+      return '<button class="segmented__btn' + (ui.testSettings.direction === option.id ? ' is-active' : '') + '" type="button" data-test-direction="' + option.id + '">' + escape(option.label) + '</button>';
+    }).join('');
+  }
+
+  function handleDeckCheckChange(event) {
+    const input = event.target.closest('input[data-lubi-deck-id]');
+    if (!input) return;
+    const id = input.getAttribute('data-lubi-deck-id');
+    if (input.checked) {
+      if (ui.testSettings.selected.indexOf(id) === -1) ui.testSettings.selected.push(id);
+    } else {
+      ui.testSettings.selected = ui.testSettings.selected.filter(function (item) { return item !== id; });
+    }
+    renderTestSetup();
+  }
+
+  function toggleSelectAllDecks() {
+    const allWithCards = state.decks.filter(function (deck) { return cardCount(deck) > 0; });
+    const allSelected = allWithCards.length > 0 && allWithCards.every(function (deck) {
+      return ui.testSettings.selected.indexOf(deck.id) !== -1;
+    });
+    ui.testSettings.selected = allSelected ? [] : allWithCards.map(function (deck) { return deck.id; });
+    renderTestSetup();
+  }
+
+  function startTest() {
+    const selectedDecks = ui.testSettings.selected.map(deckById).filter(Boolean);
+    const cards = [];
+    selectedDecks.forEach(function (deck) {
+      (deck.cards || []).forEach(function (card) {
+        if (String(card.front || '').trim() && String(card.back || '').trim()) {
+          cards.push({ deck: deck, card: card });
+        }
+      });
+    });
+    if (!cards.length) {
+      UI.toast(t('testSelectHint'), 'error');
+      return;
+    }
+    let pool = KK.shuffleArray(cards);
+    if (ui.testSettings.count !== 'all') {
+      const limit = parseInt(ui.testSettings.count, 10);
+      if (limit > 0) pool = pool.slice(0, limit);
+    }
+    const questions = pool.map(function (entry) {
+      const direction = ui.testSettings.direction === 'mixed'
+        ? (Math.random() < 0.5 ? 'front' : 'back')
+        : ui.testSettings.direction;
+      const frontSide = direction !== 'back';
+      return {
+        deckId: entry.deck.id,
+        deckName: entry.deck.name,
+        cardId: entry.card.id,
+        front: entry.card.front,
+        back: entry.card.back,
+        direction: direction,
+        prompt: frontSide ? entry.card.front : entry.card.back,
+        answer: frontSide ? entry.card.back : entry.card.front
+      };
+    });
+    ui.testResult = null;
+    ui.test = {
+      questions: questions,
+      index: 0,
+      answers: [],
+      submitted: false,
+      currentAnswer: '',
+      startedAt: Date.now(),
+      active: true
+    };
+    renderTest();
+  }
+
+  function currentTestQuestion() {
+    return ui.test && ui.test.questions[ui.test.index] ? ui.test.questions[ui.test.index] : null;
+  }
+
+  function renderTestSession() {
+    const test = ui.test;
+    const question = currentTestQuestion();
+    if (!test || !test.active || !question) return;
+
+    els.testSetup.hidden = true;
+    els.testResult.hidden = true;
+    els.testSession.hidden = false;
+
+    const progress = (test.index / test.questions.length) * 100;
+    els.testProgressBar.style.width = progress + '%';
+    els.testProgressText.textContent = t('testQuestionCounter', { current: test.index + 1, total: test.questions.length });
+    els.testDeckBadge.textContent = question.deckName;
+    els.testQuestionCounter.textContent = t('testQuestionCounter', { current: test.index + 1, total: test.questions.length });
+    els.testPromptLang.textContent = t('question');
+    els.testPromptText.textContent = question.prompt;
+    els.testInstruction.textContent = t('testInstruction');
+    els.testAnswerInput.value = test.currentAnswer || '';
+    els.testAnswerInput.disabled = false;
+    els.testAnswerForm.hidden = false;
+    els.testBeforeSubmit.hidden = false;
+    els.testFeedback.hidden = true;
+    els.testFeedback.innerHTML = '';
+    els.testAnswerInput.focus();
+
+    if (test.submitted) {
+      const answer = test.answers[test.answers.length - 1];
+      els.testAnswerForm.hidden = true;
+      els.testBeforeSubmit.hidden = true;
+      els.testFeedback.hidden = false;
+      els.testFeedback.className = 'feedback ' + (answer.correct ? 'feedback--correct' : 'feedback--wrong');
+      const title = answer.correct ? t('testCorrect') : t('testWrong');
+      const answerText = '<div class="feedback__answer">' + escape(t('testCorrectAnswer')) + ': <strong>' + escape(question.answer) + '</strong></div>';
+      const last = test.index >= test.questions.length - 1;
+      els.testFeedback.innerHTML = [
+        '<div class="feedback__title">' + escape(title) + '</div>',
+        answerText,
+        '<div class="feedback__actions">',
+        '  <button class="btn btn--primary btn--sm" type="button" data-lubi-action="test-next">' + escape(last ? t('showResult') : t('nextQuestion')) + '</button>',
+        '</div>'
+      ].join('');
+      const nextBtn = els.testFeedback.querySelector('[data-lubi-action="test-next"]');
+      if (nextBtn) {
+        setTimeout(function () { try { nextBtn.focus(); } catch (_) {} }, 30);
+      }
+    }
+  }
+
+  function submitTestAnswer(value, skipped) {
+    const test = ui.test;
+    const question = currentTestQuestion();
+    if (!test || !test.active || !question || test.submitted) return;
+    const trimmed = String(value || '').trim();
+    if (!skipped && !trimmed) {
+      UI.toast(t('testAnswerEmpty'), 'error');
+      els.testAnswerInput.focus();
+      return;
+    }
+    test.currentAnswer = trimmed;
+    const correct = !skipped && KK.isAnswerCorrect(trimmed, question.answer);
+    recordReview();
+    test.answers.push({
+      question: question,
+      userAnswer: trimmed,
+      skipped: !!skipped,
+      correct: correct
+    });
+    test.submitted = true;
+    renderTestSession();
+  }
+
+  function nextTestQuestion() {
+    const test = ui.test;
+    if (!test || !test.submitted) return;
+    if (test.index >= test.questions.length - 1) {
+      finishTest();
+      return;
+    }
+    test.index += 1;
+    test.submitted = false;
+    test.currentAnswer = '';
+    renderTestSession();
+  }
+
+  function finishTest() {
+    const test = ui.test;
+    if (!test) return;
+    test.active = false;
+    const correct = test.answers.filter(function (answer) { return answer.correct; }).length;
+    const total = test.questions.length;
+    ui.testResult = {
+      answers: test.answers,
+      correct: correct,
+      total: total,
+      score: total ? Math.round((correct / total) * 100) : 0,
+      startedAt: test.startedAt
+    };
+    ui.test = null;
+    renderTest();
+  }
+
+  function renderTestResult() {
+    const result = ui.testResult;
+    if (!result) return;
+    els.testSetup.hidden = true;
+    els.testSession.hidden = true;
+    els.testResult.hidden = false;
+    els.scoreRing.style.setProperty('--score', result.score);
+    els.scoreValue.innerHTML = result.score + '<span>%</span>';
+    if (result.score === 100) els.resultTitle.textContent = t('resultPerfect');
+    else if (result.score >= 70) els.resultTitle.textContent = t('resultGreat');
+    else els.resultTitle.textContent = t('resultKeep');
+    els.resultText.textContent = t('resultScore', { correct: result.correct, total: result.total });
+
+    const wrong = result.answers.filter(function (answer) { return !answer.correct; });
+    els.retryMistakesBtn.hidden = wrong.length === 0;
+    els.resultReview.hidden = wrong.length === 0;
+    if (wrong.length) {
+      els.reviewList.innerHTML = wrong.map(function (answer) {
+        const q = answer.question;
+        return [
+          '<div class="review-row">',
+          '  <div><div class="review-row__label">' + escape(t('question')) + '</div><div class="review-row__value">' + escape(q.prompt) + '</div></div>',
+          '  <div><div class="review-row__label">' + escape(t('testCorrectAnswer')) + '</div><div class="review-row__value review-row__value--right">' + escape(q.answer) + '</div></div>',
+          '</div>'
+        ].join('');
+      }).join('');
+    }
+  }
+
+  function retryMistakes() {
+    const result = ui.testResult;
+    if (!result) return;
+    const wrong = result.answers.filter(function (answer) { return !answer.correct; }).map(function (answer) { return answer.question; });
+    if (!wrong.length) return;
+    ui.testResult = null;
+    ui.test = {
+      questions: wrong,
+      index: 0,
+      answers: [],
+      submitted: false,
+      currentAnswer: '',
+      startedAt: Date.now(),
+      active: true
+    };
+    renderTest();
+  }
+
+  async function handleTestBack() {
+    if (ui.test && ui.test.active) {
+      const ok = await UI.confirm({
+        title: t('testExitTitle'),
+        message: t('testExitText'),
+        confirmText: t('leave'),
+        cancelText: t('stay'),
+        danger: true
+      });
+      if (!ok) return;
+    }
+    resetTest();
+    showView('library');
+  }
+
+  /* ======================================================================
+     Import
+     ====================================================================== */
+  function openImportModal() {
+    UI.closeModal('aiModal');
+    UI.closeModal('exportModal');
+    ui.importData = { decks: [], fileName: '', buffer: null, needsPassword: false, error: '' };
+    els.importFileInput.value = '';
+    els.importPasteArea.value = '';
+    els.importPreview.innerHTML = '';
+    els.importSummary.textContent = '';
+    els.importConfirmBtn.disabled = true;
+    switchImportTab('file');
+    UI.openModal('importModal');
+  }
+
+  function switchImportTab(tab) {
+    $$('[data-lubi-import-tab]').forEach(function (button) {
+      button.classList.toggle('is-active', button.getAttribute('data-lubi-import-tab') === tab);
+    });
+    els.importFilePane.hidden = tab !== 'file';
+    els.importPastePane.hidden = tab !== 'paste';
+  }
+
+  function bindImportEvents() {
+    $$('[data-lubi-import-tab]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        switchImportTab(button.getAttribute('data-lubi-import-tab'));
+      });
+    });
+    els.importFileInput.addEventListener('change', function () {
+      if (els.importFileInput.files && els.importFileInput.files[0]) {
+        handleImportFile(els.importFileInput.files[0]);
+      }
+    });
+    ['dragenter', 'dragover'].forEach(function (type) {
+      els.dropzone.addEventListener(type, function (event) {
+        event.preventDefault();
+        els.dropzone.classList.add('is-dragging');
+      });
+    });
+    ['dragleave', 'drop'].forEach(function (type) {
+      els.dropzone.addEventListener(type, function (event) {
+        event.preventDefault();
+        els.dropzone.classList.remove('is-dragging');
+      });
+    });
+    els.dropzone.addEventListener('drop', function (event) {
+      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file) handleImportFile(file);
+    });
+    $('#previewPasteBtn').addEventListener('click', previewPaste);
+    els.importConfirmBtn.addEventListener('click', importConfirmed);
+    els.importPreview.addEventListener('click', function (event) {
+      if (event.target.closest('[data-import-unlock]')) unlockImport();
+    });
+  }
+
+  function readFileBuffer(file) {
+    if (file && typeof file.arrayBuffer === 'function') return file.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = reject;
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  async function handleImportFile(file) {
+    const fallbackName = KK.fileBaseName(file.name);
+    ui.importData = { decks: [], fileName: file.name, buffer: null, needsPassword: false, error: '' };
+    els.importConfirmBtn.disabled = true;
+    els.importSummary.textContent = '';
+    els.importPreview.innerHTML = '<p class="preview-summary">' + escape(t('fileSelected')) + ': <strong>' + escape(file.name) + '</strong></p>';
+    try {
+      const buffer = await readFileBuffer(file);
+      if (LUB.isLubBuffer(buffer)) {
+        const info = LUB.inspectLub(buffer);
+        ui.importData.buffer = buffer;
+        ui.importData.fileName = file.name;
+        if (info.passwordProtected) {
+          ui.importData.needsPassword = true;
+          showImportPassword();
+          return;
+        }
+        const payload = await LUB.decryptLub(buffer);
+        const decks = KK.parseJsonToDecks(payload, fallbackName);
+        showImportPreview(decks, file.name);
+      } else {
+        if (/\.lub$/i.test(file.name)) throw makeCodeError('NOT_LUB');
+        const text = new TextDecoder().decode(buffer);
+        const decks = KK.parseJsonToDecks(text, fallbackName);
+        showImportPreview(decks, file.name);
+      }
+    } catch (err) {
+      showImportError(importErrorMessage(err));
+    }
+  }
+
+  function makeCodeError(code) {
+    const err = new Error(code);
+    err.code = code;
+    return err;
+  }
+
+  function importErrorMessage(err) {
+    const code = err && err.code;
+    if (code === 'INVALID_JSON') return t('invalidJson');
+    if (code === 'NO_CARDS' || code === 'EMPTY') return t('noCards');
+    if (code === 'NOT_LUB' || code === 'INVALID_LUB') return t('notLub');
+    if (code === 'WRONG_PASSWORD') return t('wrongPassword');
+    if (code === 'PASSWORD_REQUIRED') return t('passwordRequired');
+    return t('fileReadError');
+  }
+
+  function showImportPassword() {
+    els.importPreview.innerHTML = [
+      '<div class="success-box">' + escape(t('importPasswordHint')) + '</div>',
+      '<div class="password-row">',
+      '  <input class="input" type="password" id="importPasswordInput" placeholder="' + escape(t('passwordLabel')) + '" autofocus>',
+      '  <button class="btn btn--primary" type="button" data-import-unlock>' + escape(t('unlock')) + '</button>',
+      '</div>',
+      '<div id="importPasswordError"></div>'
+    ].join('');
+    const input = $('#importPasswordInput');
+    if (input) setTimeout(function () { try { input.focus(); } catch (_) {} }, 40);
+  }
+
+  async function unlockImport() {
+    const input = $('#importPasswordInput');
+    const errorBox = $('#importPasswordError');
+    if (!input || !ui.importData.buffer) return;
+    if (!input.value) {
+      if (errorBox) errorBox.innerHTML = '<div class="error-box">' + escape(t('passwordRequired')) + '</div>';
+      return;
+    }
+    const button = $('[data-import-unlock]');
+    UI.setButtonLoading(button, true, t('unlock'));
+    try {
+      const payload = await LUB.decryptLub(ui.importData.buffer, input.value);
+      const decks = KK.parseJsonToDecks(payload, KK.fileBaseName(ui.importData.fileName));
+      showImportPreview(decks, ui.importData.fileName);
+    } catch (err) {
+      if (errorBox) errorBox.innerHTML = '<div class="error-box">' + escape(importErrorMessage(err)) + '</div>';
+      UI.setButtonLoading(button, false);
+    }
+  }
+
+  function showImportPreview(decks, fileName) {
+    ui.importData.decks = decks;
+    ui.importData.needsPassword = false;
+    const cards = decks.reduce(function (sum, deck) { return sum + deck.cards.length; }, 0);
+    els.importSummary.textContent = t('importSummary', { decks: decksLabel(decks.length), cards: cardsLabel(cards) });
+    els.importConfirmBtn.disabled = false;
+    els.importPreview.innerHTML = [
+      '<div class="success-box">' + escape(t('decksFound', { decks: decksLabel(decks.length), cards: cardsLabel(cards) })) + '</div>',
+      '<div class="preview-list">',
+      decks.map(function (deck) {
+        return [
+          '<div class="preview-deck">',
+          '  <span class="preview-deck__icon">' + icon('book') + '</span>',
+          '  <div class="preview-deck__body">',
+          '    <div class="preview-deck__name">' + escape(deck.name) + '</div>',
+          '    <div class="preview-deck__meta">' + escape(cardsLabel(deck.cards.length)) + '</div>',
+          '  </div>',
+          '</div>'
+        ].join('');
+      }).join(''),
+      '</div>'
+    ].join('');
+  }
+
+  function showImportError(message) {
+    ui.importData.decks = [];
+    ui.importData.needsPassword = false;
+    els.importConfirmBtn.disabled = true;
+    els.importSummary.textContent = '';
+    els.importPreview.innerHTML = '<div class="error-box">' + escape(message) + '</div>';
+  }
+
+  function previewPaste() {
+    const text = els.importPasteArea.value.trim();
+    if (!text) {
+      UI.toast(t('pasteEmpty'), 'error');
+      return;
+    }
+    try {
+      const decks = KK.parseJsonToDecks(text, 'Import');
+      showImportPreview(decks, 'JSON');
+    } catch (err) {
+      showImportError(importErrorMessage(err));
+    }
+  }
+
+  function importConfirmed() {
+    const decks = ui.importData.decks;
+    if (!decks.length) return;
+    decks.forEach(function (raw) {
+      state.decks.push(makeDeckFromImport(raw));
+    });
+    saveState();
+    UI.closeModal('importModal');
+    UI.toast(t('importSuccess', { decks: decksLabel(decks.length) }));
+    showView('library');
+  }
+
+  /* ======================================================================
+     AI-Prompt
+     ====================================================================== */
+  function bindAiEvents() {
+    $$('[data-lubi-prompt-lang]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        ui.promptLang = button.getAttribute('data-lubi-prompt-lang');
+        renderAiPrompt();
+      });
+    });
+    $('#copyPromptBtn').addEventListener('click', copyPrompt);
+    $('#copyPromptTopBtn').addEventListener('click', copyPrompt);
+    $('#downloadTemplateBtn').addEventListener('click', downloadTemplate);
+  }
+
+  function openAiModal() {
+    ui.promptLang = state.locale === 'en' ? 'en' : 'de';
+    renderAiPrompt();
+    UI.openModal('aiModal');
+  }
+
+  function buildFormatExample() {
+    return {
+      deck: { name: 'Unit 1' },
+      cards: [
+        { type: 'normal_card', question: 'die Neugier', answer: 'curiosity' },
+        { type: 'normal_card', question: 'der Augenblick', answer: 'the moment' }
+      ]
+    };
+  }
+
+  function buildAiPrompt(lang) {
+    if (lang === 'en') {
+      return [
+        'You are my flashcard assistant. I will send you a photo or text.',
+        '',
+        'Task:',
+        '1. Read every pair from the image/text.',
+        '2. Match each question with its correct answer.',
+        '3. Return the cards as JSON – no Markdown, no code block, no explanation.',
+        '',
+        'Format:',
+        '{',
+        '  "deck": {',
+        '    "name": "Unit 1"',
+        '  },',
+        '  "cards": [',
+        '    { "type": "normal_card", "question": "die Neugier", "answer": "curiosity" }',
+        '  ]',
+        '}',
+        '',
+        'Rules:',
+        '- "question" is what is shown first.',
+        '- "answer" is the solution.',
+        '- One card per pair, no numbering.',
+        '- No extra fields, no Markdown, no explanations.',
+        '- If something is unclear, choose the most likely answer.'
+      ].join('\n');
+    }
+    return [
+      'Du bist mein Flashcard-Assistent. Ich schicke dir ein Foto oder einen Text.',
+      '',
+      'Aufgabe:',
+      '1. Lies alle Paare aus dem Bild/Text.',
+      '2. Ordne jeder Frage die richtige Antwort zu.',
+      '3. Gib die Karten als JSON zurück – ohne Markdown, ohne Codeblock, ohne Erklärung.',
+      '',
+      'Format:',
+      '{',
+      '  "deck": {',
+      '    "name": "Unit 1"',
+      '  },',
+      '  "cards": [',
+      '    { "type": "normal_card", "question": "die Neugier", "answer": "curiosity" }',
+      '  ]',
+      '}',
+      '',
+      'Regeln:',
+      '- "question" ist das, was zuerst gezeigt wird.',
+      '- "answer" ist die richtige Antwort.',
+      '- Eine Karte pro Paar, keine Nummerierung.',
+      '- Keine zusätzlichen Felder, kein Markdown, keine Erklärungen.',
+      '- Wenn etwas unklar ist, nimm die wahrscheinlichste Antwort.'
+    ].join('\n');
+  }
+
+  function renderAiPrompt() {
+    if (!els.aiPromptText) return;
+    const lang = ui && ui.promptLang === 'en' ? 'en' : 'de';
+    els.aiPromptText.textContent = buildAiPrompt(lang);
+    els.formatExample.textContent = JSON.stringify(buildFormatExample(), null, 2);
+    $$('[data-lubi-prompt-lang]').forEach(function (button) {
+      button.classList.toggle('is-active', button.getAttribute('data-lubi-prompt-lang') === lang);
+    });
+  }
+
+  function copyPrompt() {
+    const text = buildAiPrompt(ui.promptLang === 'en' ? 'en' : 'de');
+    try {
+      UI.copyText(text).then(function (ok) {
+        if (!ok && els.aiPromptText) ok = UI.copyFromElement(els.aiPromptText);
+        if (ok) {
+          UI.toast(t('copied'), 'success');
+        } else {
+          // Alles gesperrt: Text sichtbar markieren, damit man selbst kopieren kann.
+          if (els.aiPromptText) {
+            const range = document.createRange();
+            range.selectNodeContents(els.aiPromptText);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          UI.toast(t('copyFailed'), 'info');
+        }
+      }).catch(function () {
+        UI.toast(t('copyFailed'), 'info');
+      });
+    } catch (err) {
+      UI.toast(t('copyFailed'), 'info');
+    }
+  }
+
+  function downloadTemplate() {
+    UI.downloadText(JSON.stringify(buildFormatExample(), null, 2), t('templateName') + '.json', 'application/json;charset=utf-8');
+    UI.toast(t('exported'));
+  }
+
+  /* ======================================================================
+     Export
+     ====================================================================== */
+  function bindExportEvents() {
+    $$('input[name="exportFormat"]').forEach(function (input) {
+      input.addEventListener('change', toggleExportPassword);
+    });
+    els.downloadExportBtn.addEventListener('click', downloadExport);
+  }
+
+  function openExport(id) {
+    const deck = deckById(id);
+    if (!deck) return;
+    ui.exportDeckId = id;
+    els.exportDeckName.textContent = t('exportDeckText', { name: deck.name });
+    els.exportPassword.value = '';
+    const lubRadio = $('input[name="exportFormat"][value="lub"]');
+    if (lubRadio) lubRadio.checked = true;
+    toggleExportPassword();
+    UI.openModal('exportModal');
+  }
+
+  function toggleExportPassword() {
+    const selected = $('input[name="exportFormat"]:checked');
+    const format = selected ? selected.value : 'lub';
+    els.exportPasswordWrap.hidden = format !== 'lub';
+  }
+
+  async function downloadExport() {
+    const deck = deckById(ui.exportDeckId);
+    if (!deck) return;
+    const selected = $('input[name="exportFormat"]:checked');
+    const format = selected ? selected.value : 'lub';
+    const base = KK.sanitizeFilename(deck.name);
+    UI.setButtonLoading(els.downloadExportBtn, true, t('download'));
+    try {
+      if (format === 'json') {
+        UI.downloadText(JSON.stringify(KK.deckToJson(deck), null, 2), base + '.json', 'application/json;charset=utf-8');
+      } else {
+        const bytes = await LUB.encryptLub([deck], { password: els.exportPassword.value });
+        UI.downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), base + '.lub');
+      }
+      UI.toast(t('exported'));
+      UI.closeModal('exportModal');
+    } catch (err) {
+      UI.toast(t('exportFailed'), 'error');
+    } finally {
+      UI.setButtonLoading(els.downloadExportBtn, false);
+    }
+  }
+
+  /* ======================================================================
+     Paket-Editor
+     ====================================================================== */
+  function openNewDeck() {
+    ui.editor = {
+      isNew: true,
+      originalId: null,
+      dirty: false,
+      draft: {
+        id: KK.uid('deck'),
+        name: '',
+        description: '',
+        createdAt: Date.now(),
+        progress: null,
+        cards: [blankCard()]
+      }
+    };
+    showView('editor');
+  }
+
+  function openDeckEditor(id) {
+    const deck = deckById(id);
+    if (!deck) return;
+    ui.editor = {
+      isNew: false,
+      originalId: deck.id,
+      dirty: false,
+      draft: clone(deck)
+    };
+    if (!Array.isArray(ui.editor.draft.cards)) ui.editor.draft.cards = [];
+    ui.editor.draft.cards.forEach(function (card) {
+      if (!card.id) card.id = KK.uid('card');
+      if (!card.type) card.type = 'normal_card';
+    });
+    showView('editor');
+  }
+
+  function renderEditor() {
+    if (!ui.editor) {
+      showView('library');
+      return;
+    }
+    const draft = ui.editor.draft;
+    els.editorTitle.textContent = t(ui.editor.isNew ? 'editorTitleNew' : 'editorTitleEdit');
+    els.editorName.value = draft.name || '';
+    els.editorDescription.value = draft.description || '';
+    els.editorCardCount.textContent = cardsLabel((draft.cards || []).length);
+    els.editorSavedBadge.hidden = ui.editor.isNew || ui.editor.dirty;
+    els.deleteDeckBtn.hidden = ui.editor.isNew;
+    renderEditorCards();
+  }
+
+  function renderEditorCards() {
+    const cards = ui.editor ? ui.editor.draft.cards || [] : [];
+    if (!cards.length) {
+      els.cardEditorList.innerHTML = [
+        '<div class="editor-empty">',
+        escape(t('editorEmptyCards')),
+        '<div style="margin-top:14px"><button class="btn btn--primary btn--sm" type="button" data-lubi-action="add-card">' + escape(t('addCard')) + '</button></div>',
+        '</div>'
+      ].join('');
+      return;
+    }
+    els.cardEditorList.innerHTML = cards.map(function (card, index) {
+      return [
+        '<div class="card-editor-row" data-lubi-card-id="' + card.id + '">',
+        '  <span class="card-editor-row__num">' + (index + 1) + '</span>',
+        '  <div class="card-editor-row__fields">',
+        '    <textarea data-field="front" rows="2" placeholder="' + escape(t('frontPlaceholder')) + '" aria-label="' + escape(t('frontLanguage')) + '">' + escape(card.front) + '</textarea>',
+        '    <textarea data-field="back" rows="2" placeholder="' + escape(t('backPlaceholder')) + '" aria-label="' + escape(t('backLanguage')) + '">' + escape(card.back) + '</textarea>',
+        '  </div>',
+        '  <button class="icon-btn icon-btn--danger card-editor-row__delete" type="button" data-lubi-action="delete-editor-card" data-card-id="' + card.id + '" title="' + escape(t('deleteCard')) + '" aria-label="' + escape(t('deleteCard')) + '">' + icon('trash') + '</button>',
+        '</div>'
+      ].join('');
+    }).join('');
+  }
+
+  function markEditorDirty() {
+    if (!ui.editor) return;
+    ui.editor.dirty = true;
+    els.editorSavedBadge.hidden = true;
+    els.editorCardCount.textContent = cardsLabel((ui.editor.draft.cards || []).length);
+  }
+
+  function handleCardEditorInput(event) {
+    const field = event.target.getAttribute && event.target.getAttribute('data-field');
+    if (!field || !ui.editor) return;
+    const row = event.target.closest('[data-lubi-card-id]');
+    if (!row) return;
+    const id = row.getAttribute('data-lubi-card-id');
+    const card = (ui.editor.draft.cards || []).find(function (item) { return item.id === id; });
+    if (!card) return;
+    card[field] = event.target.value;
+    row.classList.remove('is-invalid');
+    markEditorDirty();
+  }
+
+  function addEditorCard() {
+    if (!ui.editor) return;
+    ui.editor.draft.cards.push(blankCard());
+    markEditorDirty();
+    renderEditorCards();
+    const rows = $$('.card-editor-row', els.cardEditorList);
+    const last = rows[rows.length - 1];
+    if (last) {
+      const textarea = last.querySelector('textarea[data-field="front"]');
+      if (textarea) textarea.focus();
+    }
+  }
+
+  function deleteEditorCard(id) {
+    if (!ui.editor) return;
+    ui.editor.draft.cards = ui.editor.draft.cards.filter(function (card) { return card.id !== id; });
+    markEditorDirty();
+    renderEditorCards();
+  }
+
+  function saveEditor() {
+    if (!ui.editor) return;
+    const draft = ui.editor.draft;
+    const name = String(draft.name || '').trim();
+    if (!name) {
+      UI.toast(t('deckNameRequired'), 'error');
+      els.editorName.focus();
+      return;
+    }
+    const cleaned = [];
+    let invalid = false;
+    (draft.cards || []).forEach(function (card) {
+      const front = String(card.front || '').trim();
+      const back = String(card.back || '').trim();
+      if (!front && !back) return;
+      if (!front || !back) {
+        invalid = true;
+        const row = $('[data-lubi-card-id="' + card.id + '"]', els.cardEditorList);
+        if (row) row.classList.add('is-invalid');
+        return;
+      }
+      cleaned.push({ id: card.id, type: card.type || 'normal_card', front: front, back: back });
+    });
+    if (!cleaned.length && !invalid) {
+      UI.toast(t('cardsRequired'), 'error');
+      return;
+    }
+    if (invalid) {
+      UI.toast(t('incompleteCards'), 'error');
+      const firstInvalid = $('.card-editor-row.is-invalid textarea', els.cardEditorList);
+      if (firstInvalid) firstInvalid.focus();
+      return;
+    }
+
+    let savedDeck;
+    if (ui.editor.isNew) {
+      savedDeck = {
+        id: draft.id || KK.uid('deck'),
+        name: name,
+        description: String(draft.description || '').trim(),
+        createdAt: Date.now(),
+        progress: null,
+        cards: cleaned
+      };
+      state.decks.push(savedDeck);
+      ui.editor.isNew = false;
+      ui.editor.originalId = savedDeck.id;
+    } else {
+      savedDeck = deckById(ui.editor.originalId);
+      if (!savedDeck) {
+        ui.editor = null;
+        showView('library');
+        return;
+      }
+      savedDeck.name = name;
+      savedDeck.description = String(draft.description || '').trim();
+      savedDeck.cards = cleaned;
+      savedDeck.progress = null;
+    }
+    ui.editor.draft = clone(savedDeck);
+    ui.editor.dirty = false;
+    saveState();
+    renderEditor();
+    UI.toast(t('deckSaved'));
+  }
+
+  async function deleteCurrentDeck() {
+    if (!ui.editor) return;
+    if (ui.editor.isNew) {
+      ui.editor = null;
+      showView('library');
+      return;
+    }
+    const deck = deckById(ui.editor.originalId);
+    if (!deck) return;
+    const ok = await UI.confirm({
+      title: t('deleteDeckTitle'),
+      message: t('deleteDeckText', { name: deck.name }),
+      confirmText: t('deleteDeckConfirm'),
+      cancelText: t('cancel'),
+      danger: true
+    });
+    if (!ok) return;
+    state.decks = state.decks.filter(function (item) { return item.id !== deck.id; });
+    saveState();
+    ui.editor = null;
+    showView('library');
+    UI.toast(t('deckDeleted'));
+  }
+
+  async function handleEditorBack() {
+    if (ui.editor && ui.editor.dirty) {
+      const ok = await UI.confirm({
+        title: t('discardTitle'),
+        message: t('discardText'),
+        confirmText: t('discard'),
+        cancelText: t('cancel'),
+        danger: true
+      });
+      if (!ok) return;
+    }
+    ui.editor = null;
+    showView('library');
+  }
+
+  /* ======================================================================
+     Events
+     ====================================================================== */
+  function bindEvents() {
+    document.addEventListener('click', function (event) {
+      const nav = event.target.closest('[data-lubi-nav]');
+      if (nav) {
+        requestNavigation(nav.getAttribute('data-lubi-nav'));
+        return;
+      }
+      const actionEl = event.target.closest('[data-lubi-action]');
+      if (!actionEl) return;
+      const action = actionEl.getAttribute('data-lubi-action');
+      const id = actionEl.getAttribute('data-id');
+      switch (action) {
+        case 'go-library': requestNavigation('library'); break;
+        case 'toggle-lang': setLocale(state.locale === 'de' ? 'en' : 'de'); break;
+        case 'set-lang': setLocale($('#uiLangSelect') ? $('#uiLangSelect').value : state.locale); break;
+        case 'open-ai': openAiModal(); break;
+        case 'open-import': openImportModal(); break;
+        case 'new-deck': openNewDeck(); break;
+        case 'edit-deck': openDeckEditor(id); break;
+        case 'study-deck': openStudy(id); break;
+        case 'test-deck': openTestWithDeck(id); break;
+        case 'export-deck': openExport(id); break;
+        case 'delete-deck-from-card': deleteDeckById(id); break;
+        case 'study-back': handleStudyBack(); break;
+        case 'study-goal-down': adjustGoal(-1); break;
+        case 'study-goal-up': adjustGoal(1); break;
+        case 'study-again': ui.studyFinishStats = null; renderStudy(); break;
+        case 'test-back': handleTestBack(); break;
+        case 'test-select-all': toggleSelectAllDecks(); break;
+        case 'test-new': showTestSetup(); break;
+        case 'test-next': nextTestQuestion(); break;
+        case 'editor-back': handleEditorBack(); break;
+        case 'add-card': addEditorCard(); break;
+        case 'delete-editor-card': deleteEditorCard(actionEl.getAttribute('data-card-id')); break;
+        case 'save-deck': saveEditor(); break;
+        case 'delete-deck': deleteCurrentDeck(); break;
+        case 'install-app': requestInstall(); break;
+        case 'toggle-theme': toggleTheme(); break;
+      }
+    });
+
+    els.deckSearch.addEventListener('input', UI.debounce(function () {
+      ui.search = els.deckSearch.value;
+      renderDeckGrid();
+    }, 120));
+
+    const langSelect = $('#uiLangSelect');
+    if (langSelect) {
+      langSelect.addEventListener('change', function () {
+        setLocale(langSelect.value);
+      });
+    }
+
+    if (els.backupChooseBtn) els.backupChooseBtn.addEventListener('click', chooseBackupDir);
+    if (els.backupNowBtn) els.backupNowBtn.addEventListener('click', function () { runBackup(true); });
+    if (els.backupForgetBtn) els.backupForgetBtn.addEventListener('click', forgetBackupDir);
+
+    els.studyRevealBtn.addEventListener('click', revealStudyAnswer);
+    els.studyWrongBtn.addEventListener('click', function () { gradeStudy(false); });
+    els.studyRightBtn.addEventListener('click', function () { gradeStudy(true); });
+    els.startStudyBtn.addEventListener('click', startStudy);
+    els.studyShuffle.addEventListener('change', function () {
+      ui.studySettings.shuffle = els.studyShuffle.checked;
+    });
+    els.studyDirection.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-study-direction]');
+      if (!button) return;
+      ui.studySettings.direction = button.getAttribute('data-study-direction');
+      renderStudyDirectionButtons();
+    });
+
+    els.startTestBtn.addEventListener('click', startTest);
+    els.testDirection.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-test-direction]');
+      if (!button) return;
+      ui.testSettings.direction = button.getAttribute('data-test-direction');
+      renderTestDirectionButtons();
+    });
+    els.testCount.addEventListener('change', function () {
+      ui.testSettings.count = els.testCount.value;
+    });
+    els.testDeckList.addEventListener('change', handleDeckCheckChange);
+    els.testAnswerForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      submitTestAnswer(els.testAnswerInput.value, false);
+    });
+    $('#testDontKnow').addEventListener('click', function () {
+      submitTestAnswer('', true);
+    });
+    els.retryMistakesBtn.addEventListener('click', retryMistakes);
+
+    els.editorName.addEventListener('input', function () {
+      if (!ui.editor) return;
+      ui.editor.draft.name = els.editorName.value;
+      markEditorDirty();
+    });
+    els.editorDescription.addEventListener('input', function () {
+      if (!ui.editor) return;
+      ui.editor.draft.description = els.editorDescription.value;
+      markEditorDirty();
+    });
+    els.cardEditorList.addEventListener('input', handleCardEditorInput);
+
+    bindImportEvents();
+    bindAiEvents();
+    bindExportEvents();
+    bindStudyGestures();
+    setupInstall();
+
+    if (els.installBannerClose) {
+      els.installBannerClose.addEventListener('click', function () {
+        markInstallDismissed();
+        hideInstallBanner();
+      });
+    }
+    if (els.installBannerAction) {
+      els.installBannerAction.addEventListener('click', function () {
+        if (!installPrompt) return;
+        const prompt = installPrompt;
+        installPrompt = null;
+        hideInstallBanner();
+        try {
+          prompt.prompt();
+          if (prompt.userChoice && prompt.userChoice.then) prompt.userChoice.then(function () {});
+        } catch (_) {}
+      });
+    }
+
+    document.addEventListener('keydown', handleKeyboard);
+  }
+
+  function bindStudyGestures() {
+    const card = els.flashcard;
+    if (!card) return;
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let tracking = false;
+    let horizontal = false;
+    let vertical = false;
+
+    function resetCard() {
+      card.classList.remove('is-swiping', 'swipe-left', 'swipe-right');
+      card.style.transform = '';
+    }
+
+    card.addEventListener('touchstart', function (event) {
+      if (!ui.study || !ui.study.active || ui.study.locked) return;
+      if (event.touches.length !== 1) return;
+      if (event.target.closest('button, a, input, textarea, select')) return;
+      const touch = event.touches[0];
+      startX = lastX = touch.clientX;
+      startY = lastY = touch.clientY;
+      tracking = true;
+      horizontal = false;
+      vertical = false;
+      resetCard();
+    }, { passive: true });
+
+    card.addEventListener('touchmove', function (event) {
+      if (!tracking) return;
+      const touch = event.touches[0];
+      lastX = touch.clientX;
+      lastY = touch.clientY;
+      const dx = lastX - startX;
+      const dy = lastY - startY;
+      if (!horizontal && !vertical) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          horizontal = true;
+          card.classList.add('is-swiping');
+        } else if (Math.abs(dy) > 12) {
+          vertical = true;
+        }
+      }
+      if (!horizontal) return;
+      if (event.cancelable) event.preventDefault();
+      const limited = Math.max(-120, Math.min(120, dx));
+      card.style.transform = 'translateX(' + limited + 'px) rotate(' + (limited / 42) + 'deg)';
+      card.classList.toggle('swipe-right', dx > 10);
+      card.classList.toggle('swipe-left', dx < -10);
+    }, { passive: false });
+
+    card.addEventListener('touchend', function () {
+      if (!tracking) return;
+      tracking = false;
+      const dx = lastX - startX;
+      const dy = lastY - startY;
+      const wasHorizontal = horizontal;
+      resetCard();
+      if (!ui.study || !ui.study.active) return;
+      if (wasHorizontal && Math.abs(dx) >= 60) {
+        if (ui.study.revealed) gradeStudy(dx > 0);
+        else revealStudyAnswer();
+      } else if (!wasHorizontal && dy < -70 && !ui.study.revealed) {
+        revealStudyAnswer();
+      }
+      horizontal = false;
+      vertical = false;
+    });
+
+    card.addEventListener('touchcancel', function () {
+      tracking = false;
+      horizontal = false;
+      vertical = false;
+      resetCard();
+    });
+  }
+
+  function handleKeyboard(event) {
+    if (UI.isAnyModalOpen()) return;
+    const tag = (event.target && event.target.tagName) || '';
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (ui.view === 'study' && ui.study && ui.study.active) {
+      if (isTyping) return;
+      if ((event.key === ' ' || event.key === 'Enter') && !ui.study.revealed) {
+        event.preventDefault();
+        revealStudyAnswer();
+      } else if (ui.study.revealed && (event.key === 'ArrowLeft' || event.key === '1')) {
+        event.preventDefault();
+        gradeStudy(false);
+      } else if (ui.study.revealed && (event.key === 'ArrowRight' || event.key === '2')) {
+        event.preventDefault();
+        gradeStudy(true);
+      }
+    }
+  }
+
+  // Auch wenn DOMContentLoaded bereits vorbei ist (z. B. wenn das Skript
+  // aus dem Cache nachgeladen wurde), muss die App starten.
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    try { init(); } catch (err) { console.error(err); }
+  }
+
+  // Schliessen-Knoepfe direkt verdrahten, unabhaengig vom Start der App.
+  try { if (window.UI && UI.init) UI.init(); } catch (err) { }
+
+  const DECK_COLORS = ['#c2551d', '#e08a2e', '#b8442b', '#d9a23a', '#8f5a2b', '#a33c2e'];
+  const DEMO_CARDS = [
+    ['die Neugier', 'curiosity'],
+    ['zuversichtlich', 'confident'],
+    ['der Augenblick', 'the moment'],
+    ['sich erinnern', 'to remember'],
+    ['die Herausforderung', 'the challenge'],
+    ['neugierig', 'curious'],
+    ['gelassen', 'calm'],
+    ['der Fortschritt', 'progress']
+  ];
+
+
+
+})();

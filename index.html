@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#c2551d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="LUBI's Flashcards">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/icon-180.png">
+  <meta property="og:title" content="LUBI's Flashcards">
+  <meta property="og:description" content="Fragen und Antworten lernen - einfach, schnell und offline.">
+  <meta property="og:type" content="website">
+  <meta name="description" content="LUBI's Flashcards – Fragen und Antworten aus JSON oder .lub importieren, lernen und testen.">
+  <title>LUBI's Flashcards – Fragen & Antworten</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='12' width='46' height='42' rx='10' fill='%23b5482b' transform='rotate(-8 6 12)'/%3E%3Crect x='13' y='8' width='46' height='42' rx='10' fill='%23ffb066'/%3E%3Crect x='20' y='15' width='34' height='28' rx='7' fill='%23fffdf8'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <script>
+    /* Design sofort setzen (vor dem ersten Zeichnen), damit nichts aufblitzt. */
+    (function () {
+      try {
+        var choice = localStorage.getItem('lubi.theme') || 'auto';
+        var dark = choice === 'dark' ||
+          (choice === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme-choice', choice);
+      } catch (e) { }
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body class="lubi-app">
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <button class="brand" type="button" data-lubi-action="go-library" aria-label="LUBI's Flashcards">
+        <span class="brand__mark" aria-hidden="true"><span></span><span></span><span>L</span></span>
+        <span>
+          <strong class="brand__name" data-i18n="brand">LUBI's Flashcards</strong>
+          <small class="brand__tagline" data-i18n="tagline">Fragen. Antworten. Sitzen.</small>
+        </span>
+      </button>
+
+      <nav class="main-nav" aria-label="Hauptnavigation">
+        <button class="nav-link is-active" type="button" data-lubi-nav="library" data-i18n="navLibrary">Bibliothek</button>
+        <button class="nav-link" type="button" data-lubi-nav="test" data-i18n="navTest">Test</button>
+      </nav>
+
+      <div class="header-actions">
+        <button class="btn btn--ghost theme-toggle" type="button" id="themeToggleBtn" data-lubi-action="toggle-theme" aria-label="Design wechseln" title="Design wechseln">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/></svg>
+        </button>
+        <div class="lang-select">
+          <label class="sr-only" for="uiLangSelect" data-i18n="uiLanguage">Sprache</label>
+          <select id="uiLangSelect" class="lang-select__input" data-lubi-action="set-lang" aria-label="Sprache">
+            <option value="auto" data-i18n="langAuto">Automatisch</option>
+          </select>
+        </div>
+        <button class="btn btn--ghost" type="button" data-lubi-action="open-ai">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/><path d="M5 14l.7 1.8L7.5 16.5l-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7L5 14Z"/></svg>
+          <span data-i18n="aiPrompt">AI-Prompt</span>
+        </button>
+        <button class="btn btn--dark" type="button" data-lubi-action="open-import">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <span data-i18n="import">Importieren</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= LIBRARY ================= -->
+    <section class="view lubi-view--active" id="view-library">
+      <div class="container">
+        <div class="hero">
+          <div class="hero__copy">
+            <span class="eyebrow"><span class="pulse-dot"></span><span data-i18n="heroEyebrow">Dein Lernraum</span></span>
+            <h1>
+              <span data-i18n="heroTitle1">Wissen, das</span><br>
+              <em data-i18n="heroTitle2">hängen bleibt.</em>
+            </h1>
+            <p class="hero__text" data-i18n="heroText">Lade deine Karten als JSON hoch oder tippe sie direkt ein. Lerne in deinem Tempo, bis jede Frage sicher sitzt.</p>
+            <div class="hero__actions">
+              <button class="btn btn--primary btn--lg" type="button" data-lubi-action="new-deck">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span data-i18n="newDeck">Neues Paket</span>
+              </button>
+              <button class="btn btn--soft btn--lg" type="button" data-lubi-action="open-import">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                <span data-i18n="importFile">Datei importieren</span>
+              </button>
+            </div>
+            <div class="hero__note">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M8 12h8M8 16h5"/></svg>
+              <span data-i18n="heroNote">Funktioniert offline · Deine Daten bleiben in deinem Browser</span>
+            </div>
+          </div>
+
+          <div class="hero__art" aria-hidden="true">
+            <div class="card-stack">
+              <div class="stack-card stack-card--back"><span>Q · A</span></div>
+              <div class="stack-card stack-card--mid"><span>UNIT 01</span></div>
+              <div class="stack-card stack-card--front">
+                <span class="mini-label" data-i18n="heroCardLabel">Frage & Antwort</span>
+                <span class="mini-word">die Neugier</span>
+                <span class="mini-divider"></span>
+                <span class="mini-answer">curiosity</span>
+                <span class="mini-badge">2 / 3</span>
+              </div>
+            </div>
+            <div class="floating-chip floating-chip--1">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+              <span data-i18n="heroChip1">Richtig in Folge</span>
+            </div>
+            <div class="floating-chip floating-chip--2">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5M4 19h16"/><path d="m7 15 4-4 3 2 5-6"/></svg>
+              <span data-i18n="heroChip2">Fortschritt</span>
+            </div>
+            <div class="floating-chip floating-chip--3">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg>
+              <span>AI-Import</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="stats-row" id="statsRow"></div>
+
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="yourDecks">Deine Pakete</h2>
+            <p id="deckCountLabel"></p>
+          </div>
+          <div class="section-tools">
+            <label class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="search" id="deckSearch" data-i18n-placeholder="searchPlaceholder" placeholder="Pakete durchsuchen …" autocomplete="off">
+            </label>
+            <button class="btn btn--primary" type="button" data-lubi-action="new-deck">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <span data-i18n="newDeckShort">Neu</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="deck-grid" id="deckGrid"></div>
+
+        <section class="backup-bar" id="backupBar" hidden>
+          <span class="backup-bar__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6l7-3Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>
+          </span>
+          <div class="backup-bar__body">
+            <strong data-i18n="backupTitle">Automatische Sicherung</strong>
+            <span id="backupStatus" data-i18n="backupOff">Noch kein Ordner gewählt.</span>
+          </div>
+          <div class="backup-bar__actions">
+            <button class="btn btn--soft btn--sm" type="button" id="backupChooseBtn" data-i18n="backupChoose">Ordner wählen</button>
+            <button class="btn btn--ghost btn--sm" type="button" id="backupNowBtn" data-i18n="backupNow">Jetzt sichern</button>
+            <button class="btn btn--ghost btn--sm" type="button" id="backupForgetBtn" data-i18n="backupForget" hidden>Vergessen</button>
+          </div>
+        </section>
+
+        <section class="how-it-works">
+          <div class="how-it-works__head">
+            <h2 data-i18n="howTitle">In drei Schritten zum sicheren Wissen</h2>
+            <p data-i18n="howText">Kein kompliziertes Setup. Importieren, lernen, testen – und die Vokabeln bleiben.</p>
+          </div>
+          <div class="how-grid">
+            <article class="how-card">
+              <span class="how-card__num">01</span>
+              <h3 data-i18n="how1Title">Importieren</h3>
+              <p data-i18n="how1Text">JSON hochladen, JSON einfügen oder Karten direkt eintippen.</p>
+            </article>
+            <article class="how-card">
+              <span class="how-card__num">02</span>
+              <h3 data-i18n="how2Title">Lernen</h3>
+              <p data-i18n="how2Text">Bestimme, wie oft du eine Karte in Folge richtig brauchst.</p>
+            </article>
+            <article class="how-card">
+              <span class="how-card__num">03</span>
+              <h3 data-i18n="how3Title">Testen</h3>
+              <p data-i18n="how3Text">Kombiniere mehrere Units zu einem Test – zum Beispiel für die nächste Schulaufgabe.</p>
+            </article>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ================= STUDY ================= -->
+    <section class="view" id="view-study">
+      <div class="container">
+        <div class="view-topbar">
+          <button class="btn btn--ghost btn--sm" type="button" data-lubi-action="study-back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <span data-i18n="back">Zurück</span>
+          </button>
+          <div class="view-topbar__center">
+            <span class="view-topbar__eyebrow" data-i18n="studyEyebrow">Lernmodus</span>
+            <strong class="view-topbar__title" id="studyDeckLabel"></strong>
+          </div>
+          <button class="btn btn--ghost btn--sm" type="button" data-lubi-action="study-back">
+            <span data-i18n="exit">Beenden</span>
+          </button>
+        </div>
+
+        <div class="study-setup panel" id="studySetup">
+          <div class="setup-head">
+            <span class="eyebrow" data-i18n="studySetupEyebrow">Deine Runde</span>
+            <h1 id="studySetupTitle"></h1>
+            <p data-i18n="studySetupText">Du entscheidest, wann eine Karte sitzt. Die Antwort siehst du vor der Bewertung.</p>
+          </div>
+          <div class="setup-grid">
+            <div class="option-card">
+              <span class="option-card__label" data-i18n="goalLabel">Richtig in Folge</span>
+              <div class="stepper">
+                <button class="stepper__btn" type="button" data-lubi-action="study-goal-down" aria-label="Weniger">−</button>
+                <span class="stepper__value" id="studyGoalValue">3</span>
+                <button class="stepper__btn" type="button" data-lubi-action="study-goal-up" aria-label="Mehr">+</button>
+              </div>
+              <p class="option-card__hint" data-i18n="goalHint">So oft musst du jede Karte nacheinander richtig haben.</p>
+            </div>
+            <div class="option-card option-card--wide">
+              <span class="option-card__label" data-i18n="directionLabel">Richtung</span>
+              <div class="segmented" id="studyDirection"></div>
+              <p class="option-card__hint" data-i18n="directionHint">Du kannst vorne nach hinten, hinten nach vorne oder gemischt lernen.</p>
+            </div>
+            <div class="option-card">
+              <span class="option-card__label" data-i18n="shuffleLabel">Karten mischen</span>
+              <div class="switch-row">
+                <span class="option-card__hint" data-i18n="shuffleHint">Jede Runde startet in zufälliger Reihenfolge.</span>
+                <label class="switch">
+                  <input type="checkbox" id="studyShuffle" checked>
+                  <span class="switch__track"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="setup-footer">
+            <div class="setup-footer__meta" id="studySetupMeta"></div>
+            <button class="btn btn--primary btn--lg" type="button" id="startStudyBtn">
+              <span data-i18n="startStudy">Lernrunde starten</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="study-session" id="studySession" hidden>
+          <div class="session-progress">
+            <div class="progress-track"><div class="progress-track__bar" id="studyProgressBar" style="width:0%"></div></div>
+            <span class="session-progress__text" id="studyProgressText"></span>
+          </div>
+
+          <div class="flashcard-wrap">
+            <article class="flashcard" id="flashcard" aria-live="polite">
+              <div class="flashcard__top">
+                <span class="card-counter" id="studyCardCounter"></span>
+                <span class="streak-pill" id="studyStreakPill"></span>
+              </div>
+              <div class="flashcard__body">
+                <span class="card-lang" id="studyFrontLang"></span>
+                <div class="card-text" id="studyFrontText"></div>
+                <div class="answer-divider" id="studyAnswerDivider" hidden></div>
+                <div class="answer-block" id="studyAnswerBlock" hidden>
+                  <span class="card-lang" id="studyBackLang"></span>
+                  <div class="card-text card-text--answer" id="studyBackText"></div>
+                </div>
+              </div>
+              <div class="flashcard__bottom">
+                <div class="streak-dots" id="studyStreakDots" aria-hidden="true"></div>
+                <div class="card-actions">
+                  <button class="btn btn--primary btn--lg" type="button" id="studyRevealBtn">
+                    <span data-i18n="answerShow">Antwort zeigen</span>
+                  </button>
+                  <div class="grade-actions" id="studyGradeActions" hidden>
+                    <button class="btn btn--danger-soft btn--lg" type="button" id="studyWrongBtn">
+                      <span data-i18n="gradeWrong">Nochmal üben</span>
+                    </button>
+                    <button class="btn btn--success btn--lg" type="button" id="studyRightBtn">
+                      <span data-i18n="gradeRight">Gewusst</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+          <p class="keyboard-hint" data-i18n-html="keyboardStudy">Leertaste: Antwort zeigen · ← / →: bewerten</p>
+          <p class="touch-hint" data-i18n="swipeHint">Wischen: links = nochmal · rechts = gewusst</p>
+        </div>
+
+        <div class="finish-panel" id="studyFinish" hidden>
+          <div class="finish-panel__mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+          </div>
+          <span class="eyebrow" data-i18n="studyFinishEyebrow">Geschafft</span>
+          <h1 data-i18n="studyFinishTitle">Paket gemeistert!</h1>
+          <p id="studyFinishText"></p>
+          <div class="finish-stats">
+            <div class="finish-stat"><div class="finish-stat__value" id="finishCards">0</div><div class="finish-stat__label" data-i18n="finishCards">Karten</div></div>
+            <div class="finish-stat"><div class="finish-stat__value" id="finishAnswers">0</div><div class="finish-stat__label" data-i18n="finishAnswers">Antworten</div></div>
+            <div class="finish-stat"><div class="finish-stat__value" id="finishTime">0:00</div><div class="finish-stat__label" data-i18n="finishTime">Zeit</div></div>
+          </div>
+          <div class="finish-actions">
+            <button class="btn btn--primary" type="button" data-lubi-action="study-again" data-i18n="studyAgain">Nochmal lernen</button>
+            <button class="btn btn--ghost" type="button" data-lubi-action="go-library" data-i18n="toLibrary">Zur Bibliothek</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TEST ================= -->
+    <section class="view" id="view-test">
+      <div class="container">
+        <div class="view-topbar">
+          <button class="btn btn--ghost btn--sm" type="button" data-lubi-action="test-back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <span data-i18n="back">Zurück</span>
+          </button>
+          <div class="view-topbar__center">
+            <span class="view-topbar__eyebrow" data-i18n="testEyebrow">Prüfungsmodus</span>
+            <strong class="view-topbar__title" data-i18n="navTest">Test</strong>
+          </div>
+          <span style="width:76px"></span>
+        </div>
+
+        <div class="test-setup panel" id="testSetup">
+          <div class="setup-head">
+            <span class="eyebrow" data-i18n="testSetupEyebrow">Deine Prüfung</span>
+            <h1 data-i18n="testSetupTitle">Mehrere Units. Ein Test.</h1>
+            <p data-i18n="testSetupText">Wähle eine oder mehrere Units. Die Fragen werden zufällig gemischt – ideal für die nächste Schulaufgabe.</p>
+          </div>
+          <div class="test-layout">
+            <div class="test-decks">
+              <div class="test-decks__head">
+                <h3 data-i18n="chooseDecks">Units auswählen</h3>
+                <button class="btn btn--ghost btn--sm" type="button" data-lubi-action="test-select-all" data-i18n="selectAll">Alle auswählen</button>
+              </div>
+              <div class="test-decks__list" id="testDeckList"></div>
+            </div>
+            <div class="test-options">
+              <div class="option-card">
+                <label class="option-card__label" for="testCount" data-i18n="questionCount">Anzahl Fragen</label>
+                <select class="select" id="testCount" style="margin-top:9px">
+                  <option value="all" data-i18n="allCards">Alle Karten</option>
+                  <option value="10">10</option>
+                  <option value="20">20</option>
+                  <option value="30">30</option>
+                  <option value="50">50</option>
+                </select>
+              </div>
+              <div class="option-card">
+                <span class="option-card__label" data-i18n="directionLabel">Richtung</span>
+                <div class="segmented" id="testDirection"></div>
+                <p class="option-card__hint" data-i18n="testDirectionHint">Bei „Gemischt“ wechselt die Richtung pro Frage.</p>
+              </div>
+            </div>
+          </div>
+          <div class="setup-footer">
+            <div class="setup-footer__meta" id="testSelectionMeta"></div>
+            <button class="btn btn--primary btn--lg" type="button" id="startTestBtn">
+              <span data-i18n="testStart">Test starten</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="test-session" id="testSession" hidden>
+          <div class="session-progress">
+            <div class="progress-track"><div class="progress-track__bar" id="testProgressBar" style="width:0%"></div></div>
+            <span class="session-progress__text" id="testProgressText"></span>
+          </div>
+          <div class="test-card">
+            <div class="test-card__head">
+              <span class="badge badge--green" id="testDeckBadge"></span>
+              <span class="card-counter" id="testQuestionCounter"></span>
+            </div>
+            <div class="test-question">
+              <span class="card-lang" id="testPromptLang"></span>
+              <div class="test-question__prompt" id="testPromptText"></div>
+              <p class="test-question__instruction" id="testInstruction"></p>
+            </div>
+            <form id="testAnswerForm" autocomplete="off">
+              <div class="answer-form">
+                <input type="text" id="testAnswerInput" data-i18n-placeholder="answerPlaceholder" placeholder="Deine Antwort …" autocomplete="off" spellcheck="false">
+                <button class="btn btn--primary" type="submit" data-i18n="checkAnswer">Prüfen</button>
+              </div>
+            </form>
+            <div class="test-actions" id="testBeforeSubmit">
+              <span></span>
+              <button class="btn btn--ghost btn--sm" type="button" id="testDontKnow" data-i18n="dontKnow">Weiß ich nicht</button>
+            </div>
+            <div class="feedback" id="testFeedback" hidden></div>
+          </div>
+        </div>
+
+        <div class="test-result" id="testResult" hidden>
+          <div class="result-hero">
+            <div class="score-ring" id="scoreRing" style="--score:0">
+              <div class="score-ring__value" id="scoreValue">0<span>%</span></div>
+            </div>
+            <div class="result-copy">
+              <span class="eyebrow" data-i18n="testResultEyebrow">Auswertung</span>
+              <h1 id="resultTitle"></h1>
+              <p id="resultText"></p>
+              <div class="result-actions">
+                <button class="btn btn--primary" type="button" id="retryMistakesBtn" hidden data-i18n="retryMistakes">Fehler wiederholen</button>
+                <button class="btn btn--ghost" type="button" data-lubi-action="test-new" data-i18n="newTest">Neuer Test</button>
+                <button class="btn btn--ghost" type="button" data-lubi-action="go-library" data-i18n="toLibrary">Zur Bibliothek</button>
+              </div>
+            </div>
+          </div>
+          <div class="result-review" id="resultReview" hidden>
+            <h2 data-i18n="reviewTitle">Das solltest du nochmal ansehen</h2>
+            <div class="result-review__list" id="reviewList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= EDITOR ================= -->
+    <section class="view" id="view-editor">
+      <div class="container">
+        <div class="view-topbar">
+          <button class="btn btn--ghost btn--sm" type="button" data-lubi-action="editor-back">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <span data-i18n="back">Zurück</span>
+          </button>
+          <div class="view-topbar__center">
+            <span class="view-topbar__eyebrow" data-i18n="editorEyebrow">Paket-Editor</span>
+            <strong class="view-topbar__title" id="editorTitle">Neues Paket</strong>
+          </div>
+          <button class="btn btn--primary btn--sm" type="button" id="saveDeckTopBtn" data-lubi-action="save-deck" data-i18n="saveDeck">Paket speichern</button>
+        </div>
+
+        <div class="editor-layout">
+          <aside class="editor-side">
+            <div class="editor-side__panel panel">
+              <h2 data-i18n="deckDetails">Paketdetails</h2>
+              <label class="field">
+                <span class="field__label" data-i18n="deckName">Paketname</span>
+                <input class="input" type="text" id="editorName" data-i18n-placeholder="deckNamePlaceholder" placeholder="z. B. Unit 1 – Alltag" maxlength="80">
+              </label>
+              <label class="field">
+                <span class="field__label" data-i18n="description">Beschreibung</span>
+                <textarea class="textarea" id="editorDescription" data-i18n-placeholder="descriptionPlaceholder" placeholder="Optional: Was steckt in diesem Paket?" maxlength="300"></textarea>
+              </label>
+              <div class="editor-side__meta">
+                <span id="editorCardCountMeta">0 Karten</span>
+                <span class="editor-saved" id="editorSavedBadge" hidden><span>✓</span> <span data-i18n="saved">Gespeichert</span></span>
+              </div>
+              <div class="editor-side__danger">
+                <button class="btn btn--danger-soft btn--sm btn--block" type="button" data-lubi-action="delete-deck" id="deleteDeckBtn" data-i18n="deleteDeck">Paket löschen</button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="editor-main">
+            <div class="editor-toolbar">
+              <h2 data-i18n="cardsSection">Karten</h2>
+              <div class="editor-toolbar__actions">
+                <button class="btn btn--soft btn--sm" type="button" data-lubi-action="add-card">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <span data-i18n="addCard">Karte hinzufügen</span>
+                </button>
+              </div>
+            </div>
+            <div class="card-editor-list" id="cardEditorList"></div>
+            <div class="editor-footer">
+              <button class="btn btn--ghost" type="button" data-lubi-action="editor-back" data-i18n="cancel">Abbrechen</button>
+              <button class="btn btn--primary" type="button" data-lubi-action="save-deck" data-i18n="saveDeck">Paket speichern</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <span data-i18n="footerText">Gebaut für fokussiertes Lernen.</span>
+      <div class="site-footer__links">
+        <button class="btn btn--ghost btn--sm" type="button" data-lubi-action="install-app" data-i18n="installFooter">Als App installieren</button>
+        <button class="btn btn--ghost btn--sm" type="button" data-lubi-action="open-ai" data-i18n="footerFormat">JSON-Format</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ================= IMPORT MODAL ================= -->
+  <div class="modal-backdrop" id="importModal" aria-hidden="true">
+    <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+      <button class="modal__close" type="button" data-lubi-close aria-label="Schließen">×</button>
+      <div class="modal__body">
+        <span class="modal__eyebrow" data-i18n="importEyebrow">Import</span>
+        <h2 class="modal__title" id="importTitle" data-i18n="importTitle">Paket importieren</h2>
+        <p class="modal__text" data-i18n="importText">Lade eine .json- oder .lub-Datei hoch oder füge JSON direkt ein.</p>
+
+        <div class="tabs">
+          <button class="tab is-active" type="button" data-lubi-import-tab="file" data-i18n="importTabFile">Datei</button>
+          <button class="tab" type="button" data-lubi-import-tab="paste" data-i18n="importTabPaste">JSON einfügen</button>
+        </div>
+
+        <div id="importFilePane">
+          <label class="dropzone" id="dropzone">
+            <input type="file" id="importFileInput" accept=".json,.lub,application/json,application/octet-stream">
+            <span class="dropzone__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            </span>
+            <strong data-i18n="dropzoneTitle">Datei hier ablegen</strong>
+            <span data-i18n="dropzoneText">oder klicken, um .json oder .lub auszuwählen</span>
+            <small data-i18n="dropzoneHint">Deine Datei bleibt auf deinem Gerät.</small>
+          </label>
+        </div>
+
+        <div id="importPastePane" hidden>
+          <div class="field">
+            <div class="field__head">
+              <span class="field__label" data-i18n="pasteLabel">JSON-Inhalt</span>
+              <button class="btn btn--soft btn--sm" type="button" id="previewPasteBtn" data-i18n="preview">Vorschau</button>
+            </div>
+            <textarea class="textarea" id="importPasteArea" rows="5" data-i18n-placeholder="pastePlaceholder" placeholder="JSON hier einfügen …" spellcheck="false"></textarea>
+          </div>
+        </div>
+
+        <div class="import-preview" id="importPreview"></div>
+      </div>
+      <div class="modal__footer modal__footer--between">
+        <span class="preview-summary" id="importSummary"></span>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn--ghost" type="button" data-lubi-close data-i18n="cancel">Abbrechen</button>
+          <button class="btn btn--primary" type="button" id="importConfirmBtn" disabled data-i18n="importButton">Importieren</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= AI MODAL ================= -->
+  <div class="modal-backdrop" id="aiModal" aria-hidden="true">
+    <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
+      <button class="modal__close" type="button" data-lubi-close aria-label="Schließen">×</button>
+      <div class="modal__body">
+        <span class="modal__eyebrow" data-i18n="aiEyebrow">AI-Import</span>
+        <h2 class="modal__title" id="aiTitle" data-i18n="aiTitle">Vom Foto zu Karten</h2>
+        <p class="modal__text" data-i18n="aiText">Kopiere den Prompt, hänge dein Foto in ChatGPT &amp; Co. an und importiere die JSON-Antwort hier.</p>
+
+        <div class="ai-hero">
+          <span class="ai-hero__icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/><path d="M5 14l.7 1.8L7.5 16.5l-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7L5 14Z"/></svg>
+          </span>
+          <div>
+            <strong data-i18n="aiHeroTitle">Foto rein. Karten raus.</strong>
+            <span data-i18n="aiHeroText">Funktioniert mit ChatGPT, Claude, Gemini und anderen AI-Assistenten.</span>
+          </div>
+        </div>
+
+        <div class="ai-steps">
+          <span class="ai-step"><b>1</b><span data-i18n="aiStep1">Prompt kopieren</span></span>
+          <span class="ai-step"><b>2</b><span data-i18n="aiStep2">Foto an die AI senden</span></span>
+          <span class="ai-step"><b>3</b><span data-i18n="aiStep3">JSON hier importieren</span></span>
+        </div>
+
+        <div class="tabs" style="margin-top:16px">
+          <button class="tab" type="button" data-lubi-prompt-lang="de">Deutsch</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="en">English</button>
+        </div>
+
+        <div class="prompt-box">
+          <div class="prompt-box__head">
+            <span data-i18n="promptLabel">AI-Prompt</span>
+            <button class="btn btn--lime btn--sm" type="button" id="copyPromptTopBtn" data-i18n="copyPrompt">Prompt kopieren</button>
+          </div>
+          <p class="prompt-box__hint" data-i18n="promptHint">Kopiert den ganzen Prompt. Klappt der Kopier-Knopf nicht, tippe kurz in den Text und wähle „Alles auswählen“.</p>
+          <pre id="aiPromptText"></pre>
+        </div>
+
+        <div class="format-box">
+          <h4 data-i18n="formatTitle">Das JSON-Format</h4>
+          <p data-i18n="formatHint">Ein Paket kann mehrere Karten enthalten. Eine einzelne Karte funktioniert auch.</p>
+          <pre id="formatExample"></pre>
+        </div>
+
+        <div class="copy-row">
+          <button class="btn btn--primary" type="button" id="copyPromptBtn" data-i18n="copyPrompt">Prompt kopieren</button>
+          <button class="btn btn--ghost" type="button" id="downloadTemplateBtn" data-i18n="downloadTemplate">JSON-Vorlage herunterladen</button>
+          <button class="btn btn--ghost" type="button" data-lubi-action="open-import" data-i18n="importJson">JSON importieren</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= EXPORT MODAL ================= -->
+  <div class="modal-backdrop" id="exportModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+      <button class="modal__close" type="button" data-lubi-close aria-label="Schließen">×</button>
+      <div class="modal__body">
+        <span class="modal__eyebrow" data-i18n="exportEyebrow">Export</span>
+        <h2 class="modal__title" id="exportTitle" data-i18n="exportTitle">Paket exportieren</h2>
+        <p class="modal__text" id="exportDeckName"></p>
+
+        <div class="export-options">
+          <label class="export-option">
+            <input type="radio" name="exportFormat" value="lub" checked>
+            <span class="export-option__body">
+              <strong>.lub</strong>
+              <span data-i18n="exportLubHint">Nur mit dem .lub-Editor lesbar. Ideal zum Weitergeben.</span>
+            </span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="exportFormat" value="json">
+            <span class="export-option__body">
+              <strong>.json</strong>
+              <span data-i18n="exportJsonHint">Offenes Format – lesbar und leicht weiterzuverarbeiten.</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="export-password" id="exportPasswordWrap">
+          <label class="field">
+            <span class="field__label" data-i18n="exportPasswordLabel">Passwort (optional)</span>
+            <input class="input" type="password" id="exportPassword" data-i18n-placeholder="exportPasswordPlaceholder" placeholder="Leer lassen für den App-Schlüssel" autocomplete="new-password">
+          </label>
+          <p data-i18n="exportPasswordHint">Mit Passwort brauchst du es auch im .lub-Editor. Ohne Passwort öffnet der Editor die Datei direkt.</p>
+        </div>
+      </div>
+      <div class="modal__footer">
+        <button class="btn btn--ghost" type="button" data-lubi-close data-i18n="cancel">Abbrechen</button>
+        <button class="btn btn--primary" type="button" id="downloadExportBtn" data-i18n="download">Herunterladen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= INSTALL BANNER (Handy / Tablet) ================= -->
+  <aside class="install-banner" id="installBanner" hidden aria-live="polite">
+    <span class="install-banner__icon" aria-hidden="true">
+      <img src="assets/icons/icon-192.png" alt="" width="44" height="44">
+    </span>
+    <div class="install-banner__body">
+      <strong id="installBannerTitle"></strong>
+      <p id="installBannerText"></p>
+    </div>
+    <button class="btn btn--primary btn--sm install-banner__action" type="button" id="installBannerAction"></button>
+    <button class="install-banner__close" type="button" id="installBannerClose" aria-label="Hinweis schließen">×</button>
+  </aside>
+
+  <script src="assets/core.js"></script>
+  <script src="assets/lub.js"></script>
+  <script src="assets/ui.js"></script>
+  <script src="assets/languages.js"></script>
+  <script src="assets/languages-it.js"></script>
+  <script src="assets/languages-tr.js"></script>
+  <script src="assets/mobile.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
