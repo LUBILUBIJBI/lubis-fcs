@@ -45,11 +45,19 @@ On iOS 26 you can leave **"Open as Web App"** enabled.
 ## How it works
 
 1. **Create or import a deck** – type cards directly, or import `.json` / `.lub`.
+   Several files at once are fine, and a `.zip` works too: only the `.json` and
+   `.lub` files inside are imported, everything else is skipped and listed.
 2. **Study** – reveal the answer, then choose *Got it* or *Practise again*.
    Set how often a card must be right in a row before it counts as learned.
    On a phone: swipe up to reveal, right = got it, left = again.
 3. **Test** – several decks at once, with a result and a list of mistakes.
+   On a phone: tap **Test** in the bottom bar – all decks are preselected, so you can
+   start right away.
 4. **Export** – as `.lub` (encrypted, optionally password protected) or as open `.json`.
+
+Tip: on phones and tablets the bottom bar keeps **Library**, **Test** and **AI prompt**
+within reach. The moon/sun button at the top switches between light and dark mode and
+remembers your choice.
 
 ## Interface languages
 
