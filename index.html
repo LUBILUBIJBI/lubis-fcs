@@ -31,7 +31,12 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="assets/styles.css">
+  <style>
+    /* Sicherheitsnetz: Falls noch eine alte styles.css aus dem Cache kommt,
+       darf die Handy-Leiste auf dem PC nicht unten auftauchen. */
+    @media (min-width: 861px) { .mobile-nav { display: none !important; } }
+  </style>
+  <link rel="stylesheet" href="assets/styles.css?v=12">
 </head>
 <body class="lubi-app">
   <header class="site-header">
@@ -659,14 +664,14 @@
     <button class="install-banner__close" type="button" id="installBannerClose" aria-label="Hinweis schließen">×</button>
   </aside>
 
-  <script src="assets/core.js"></script>
-  <script src="assets/lub.js"></script>
-  <script src="assets/ui.js"></script>
-  <script src="assets/languages.js"></script>
-  <script src="assets/languages-it.js"></script>
-  <script src="assets/languages-tr.js"></script>
-  <script src="assets/mobile.js"></script>
-  <script src="assets/zip.js"></script>
-  <script src="assets/app.js"></script>
+  <script src="assets/core.js?v=12"></script>
+  <script src="assets/lub.js?v=12"></script>
+  <script src="assets/ui.js?v=12"></script>
+  <script src="assets/languages.js?v=12"></script>
+  <script src="assets/languages-it.js?v=12"></script>
+  <script src="assets/languages-tr.js?v=12"></script>
+  <script src="assets/mobile.js?v=12"></script>
+  <script src="assets/zip.js?v=12"></script>
+  <script src="assets/app.js?v=12"></script>
 </body>
 </html>

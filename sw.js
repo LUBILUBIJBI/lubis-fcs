@@ -1,7 +1,7 @@
 /* LUBI's Flashcards – service worker
    Network-first for pages, stale-while-revalidate for assets.
    Bump CACHE when the app shell changes in a way that must not wait one reload. */
-const CACHE = 'lubi-flashcards-v11';
+const CACHE = 'lubi-flashcards-v12';
 
 const SHELL = [
   './',
@@ -70,7 +70,13 @@ function staleWhileRevalidate(request) {
     const network = fetch(request)
       .then(function (response) { return cachePut(request, response); })
       .catch(function () { return null; });
-    return cached || network;
+    if (cached) return cached;
+    return network.then(function (response) {
+      if (response) return response;
+      // Offline und noch kein Eintrag fuer diese Version (?v=12):
+      // dann die vorab gespeicherte Datei ohne Versions-Zusatz nehmen.
+      return caches.match(request, { ignoreSearch: true });
+    });
   });
 }
 
