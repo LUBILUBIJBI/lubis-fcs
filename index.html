@@ -487,6 +487,22 @@
     </div>
   </footer>
 
+  <!-- Handy-Leiste: Test und AI-Prompt bleiben immer erreichbar -->
+  <nav class="mobile-nav" aria-label="Hauptnavigation">
+    <button class="mobile-nav__item is-active" type="button" data-lubi-nav="library">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+      <span data-i18n="navLibrary">Bibliothek</span>
+    </button>
+    <button class="mobile-nav__item" type="button" data-lubi-nav="test">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+      <span data-i18n="navTest">Test</span>
+    </button>
+    <button class="mobile-nav__item" type="button" data-lubi-action="open-ai">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/><path d="M5 14l.7 1.8L7.5 16.5l-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7L5 14Z"/></svg>
+      <span data-i18n="aiPrompt">AI-Prompt</span>
+    </button>
+  </nav>
+
   <!-- ================= IMPORT MODAL ================= -->
   <div class="modal-backdrop" id="importModal" aria-hidden="true">
     <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="importTitle">
@@ -494,7 +510,7 @@
       <div class="modal__body">
         <span class="modal__eyebrow" data-i18n="importEyebrow">Import</span>
         <h2 class="modal__title" id="importTitle" data-i18n="importTitle">Paket importieren</h2>
-        <p class="modal__text" data-i18n="importText">Lade eine .json- oder .lub-Datei hoch oder füge JSON direkt ein.</p>
+        <p class="modal__text" data-i18n="importText">Lade eine oder mehrere .json-, .lub- oder .zip-Dateien hoch oder füge JSON direkt ein.</p>
 
         <div class="tabs">
           <button class="tab is-active" type="button" data-lubi-import-tab="file" data-i18n="importTabFile">Datei</button>
@@ -503,12 +519,12 @@
 
         <div id="importFilePane">
           <label class="dropzone" id="dropzone">
-            <input type="file" id="importFileInput" accept=".json,.lub,application/json,application/octet-stream">
+            <input type="file" id="importFileInput" multiple accept=".json,.lub,.zip,application/json,application/zip,application/x-zip-compressed,application/octet-stream">
             <span class="dropzone__icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
             </span>
             <strong data-i18n="dropzoneTitle">Datei hier ablegen</strong>
-            <span data-i18n="dropzoneText">oder klicken, um .json oder .lub auszuwählen</span>
+            <span data-i18n="dropzoneText">oder klicken, um .json, .lub oder .zip auszuwählen (auch mehrere)</span>
             <small data-i18n="dropzoneHint">Deine Datei bleibt auf deinem Gerät.</small>
           </label>
         </div>
@@ -650,6 +666,7 @@
   <script src="assets/languages-it.js"></script>
   <script src="assets/languages-tr.js"></script>
   <script src="assets/mobile.js"></script>
+  <script src="assets/zip.js"></script>
   <script src="assets/app.js"></script>
 </body>
 </html>
