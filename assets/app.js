@@ -709,7 +709,7 @@
       testResult: null,
       testSettings: { selected: [], count: 'all', direction: 'front' },
       editor: null,
-      importData: { decks: [], fileName: '', buffer: null, needsPassword: false, error: '' },
+      importData: { decks: [], files: [], rejected: [], locked: [], error: '' },
       exportDeckId: null,
       promptLang: state.locale === 'en' ? 'en' : 'de'
     };
@@ -1145,10 +1145,11 @@
         cancelText: t('stay'),
         danger: true
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
     resetStudy();
     showView('library');
+    return true;
   }
 
   /* ======================================================================
@@ -1156,6 +1157,13 @@
      ====================================================================== */
   function showTestSetup() {
     resetTest();
+    // Ohne Vorauswahl sind alle Pakete mit Karten aktiv - so kann man nach
+    // dem Oeffnen direkt auf "Test starten" tippen.
+    const existing = ui.testSettings.selected.filter(function (id) { return !!deckById(id); });
+    const withCards = state.decks.filter(function (deck) { return cardCount(deck) > 0; });
+    ui.testSettings.selected = existing.length
+      ? existing
+      : withCards.map(function (deck) { return deck.id; });
     if (ui.view !== 'test') showView('test');
     else renderTest();
   }
@@ -1479,10 +1487,11 @@
         cancelText: t('stay'),
         danger: true
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
     resetTest();
     showView('library');
+    return true;
   }
 
   /* ======================================================================
@@ -1491,7 +1500,7 @@
   function openImportModal() {
     UI.closeModal('aiModal');
     UI.closeModal('exportModal');
-    ui.importData = { decks: [], fileName: '', buffer: null, needsPassword: false, error: '' };
+    ui.importData = resetImportData();
     els.importFileInput.value = '';
     els.importPasteArea.value = '';
     els.importPreview.innerHTML = '';
@@ -1516,8 +1525,8 @@
       });
     });
     els.importFileInput.addEventListener('change', function () {
-      if (els.importFileInput.files && els.importFileInput.files[0]) {
-        handleImportFile(els.importFileInput.files[0]);
+      if (els.importFileInput.files && els.importFileInput.files.length) {
+        handleImportFiles(els.importFileInput.files);
       }
     });
     ['dragenter', 'dragover'].forEach(function (type) {
@@ -1533,8 +1542,8 @@
       });
     });
     els.dropzone.addEventListener('drop', function (event) {
-      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-      if (file) handleImportFile(file);
+      const files = event.dataTransfer && event.dataTransfer.files;
+      if (files && files.length) handleImportFiles(files);
     });
     $('#previewPasteBtn').addEventListener('click', previewPaste);
     els.importConfirmBtn.addEventListener('click', importConfirmed);
@@ -1553,35 +1562,99 @@
     });
   }
 
-  async function handleImportFile(file) {
-    const fallbackName = KK.fileBaseName(file.name);
-    ui.importData = { decks: [], fileName: file.name, buffer: null, needsPassword: false, error: '' };
-    els.importConfirmBtn.disabled = true;
-    els.importSummary.textContent = '';
-    els.importPreview.innerHTML = '<p class="preview-summary">' + escape(t('fileSelected')) + ': <strong>' + escape(file.name) + '</strong></p>';
+  function fileExtension(name) {
+    const match = /\.([a-z0-9]+)$/i.exec(String(name || ''));
+    return match ? match[1].toLowerCase() : '';
+  }
+
+  function addImportedDecks(data, decks, fileName) {
+    if (!decks || !decks.length) throw makeCodeError('NO_CARDS');
+    const cards = decks.reduce(function (sum, deck) { return sum + deck.cards.length; }, 0);
+    data.decks = data.decks.concat(decks);
+    data.files.push({ name: fileName, decks: decks.length, cards: cards });
+  }
+
+  async function importBuffer(data, buffer, fileName) {
+    if (LUB.isLubBuffer(buffer)) {
+      const info = LUB.inspectLub(buffer);
+      if (info.passwordProtected) {
+        data.locked.push({ buffer: buffer, fileName: fileName });
+        return;
+      }
+      const payload = await LUB.decryptLub(buffer);
+      addImportedDecks(data, KK.parseJsonToDecks(payload, KK.fileBaseName(fileName)), fileName);
+      return;
+    }
+    if (fileExtension(fileName) === 'lub') throw makeCodeError('NOT_LUB');
+    const text = new TextDecoder().decode(buffer);
+    addImportedDecks(data, KK.parseJsonToDecks(text, KK.fileBaseName(fileName)), fileName);
+  }
+
+  async function importOneFile(file, data) {
+    const fileName = file && file.name ? file.name : 'Datei';
+    const ext = fileExtension(fileName);
+
+    if (ext === 'zip') {
+      let entries;
+      try {
+        const buffer = await readFileBuffer(file);
+        if (!window.LUBZIP) throw makeCodeError('ZIP_INVALID');
+        entries = await LUBZIP.read(buffer);
+      } catch (err) {
+        data.rejected.push({ name: fileName, reason: importErrorMessage(err) });
+        return;
+      }
+      const allowed = entries.filter(function (entry) {
+        const entryExt = fileExtension(entry.name);
+        return entryExt === 'json' || entryExt === 'lub';
+      });
+      if (!allowed.length) {
+        data.rejected.push({ name: fileName, reason: t('zipOnlyJsonLub') });
+        return;
+      }
+      if (allowed.length < entries.length) {
+        data.rejected.push({
+          name: fileName,
+          reason: t('zipOnlyJsonLub') + ' (' + (entries.length - allowed.length) + ' ' + t('fileNotAllowed') + ')'
+        });
+      }
+      for (const entry of allowed) {
+        try {
+          await importBuffer(data, entry.data, entry.name);
+        } catch (err) {
+          data.rejected.push({ name: entry.name, reason: importErrorMessage(err) });
+        }
+      }
+      return;
+    }
+
+    if (ext !== 'json' && ext !== 'lub') {
+      data.rejected.push({ name: fileName, reason: t('fileNotAllowed') });
+      return;
+    }
+
     try {
       const buffer = await readFileBuffer(file);
-      if (LUB.isLubBuffer(buffer)) {
-        const info = LUB.inspectLub(buffer);
-        ui.importData.buffer = buffer;
-        ui.importData.fileName = file.name;
-        if (info.passwordProtected) {
-          ui.importData.needsPassword = true;
-          showImportPassword();
-          return;
-        }
-        const payload = await LUB.decryptLub(buffer);
-        const decks = KK.parseJsonToDecks(payload, fallbackName);
-        showImportPreview(decks, file.name);
-      } else {
-        if (/\.lub$/i.test(file.name)) throw makeCodeError('NOT_LUB');
-        const text = new TextDecoder().decode(buffer);
-        const decks = KK.parseJsonToDecks(text, fallbackName);
-        showImportPreview(decks, file.name);
-      }
+      await importBuffer(data, buffer, fileName);
     } catch (err) {
-      showImportError(importErrorMessage(err));
+      data.rejected.push({ name: fileName, reason: importErrorMessage(err) });
     }
+  }
+
+  async function handleImportFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    ui.importData = resetImportData();
+    els.importConfirmBtn.disabled = true;
+    els.importSummary.textContent = '';
+    els.importPreview.innerHTML = '<p class="preview-summary">' + escape(t('filesSelected')) + ': <strong>' +
+      escape(files.map(function (file) { return file.name; }).join(', ')) + '</strong></p>';
+
+    for (const file of files) {
+      await importOneFile(file, ui.importData);
+    }
+    renderImportPreview();
   }
 
   function makeCodeError(code) {
@@ -1597,18 +1670,73 @@
     if (code === 'NOT_LUB' || code === 'INVALID_LUB') return t('notLub');
     if (code === 'WRONG_PASSWORD') return t('wrongPassword');
     if (code === 'PASSWORD_REQUIRED') return t('passwordRequired');
+    if (code === 'ZIP_UNSUPPORTED') return t('zipUnsupported');
+    if (code === 'ZIP_INVALID' || code === 'ZIP_TOO_BIG' || code === 'ZIP_TOO_MANY') return t('zipInvalid');
     return t('fileReadError');
   }
 
-  function showImportPassword() {
-    els.importPreview.innerHTML = [
-      '<div class="success-box">' + escape(t('importPasswordHint')) + '</div>',
-      '<div class="password-row">',
-      '  <input class="input" type="password" id="importPasswordInput" placeholder="' + escape(t('passwordLabel')) + '" autofocus>',
-      '  <button class="btn btn--primary" type="button" data-import-unlock>' + escape(t('unlock')) + '</button>',
-      '</div>',
-      '<div id="importPasswordError"></div>'
+  function resetImportData() {
+    return { decks: [], files: [], rejected: [], locked: [], error: '' };
+  }
+
+  function importFileRow(fileName, meta, variant) {
+    return [
+      '<div class="preview-deck' + (variant ? ' preview-deck--' + variant : '') + '">',
+      '  <span class="preview-deck__icon">' + icon(variant === 'rejected' ? 'trash' : 'book') + '</span>',
+      '  <div class="preview-deck__body">',
+      '    <div class="preview-deck__name">' + escape(fileName) + '</div>',
+      '    <div class="preview-deck__meta">' + escape(meta) + '</div>',
+      '  </div>',
+      '</div>'
     ].join('');
+  }
+
+  function renderImportPreview() {
+    const data = ui.importData;
+    const cards = data.decks.reduce(function (sum, deck) { return sum + deck.cards.length; }, 0);
+    const parts = [];
+
+    if (data.decks.length) {
+      els.importConfirmBtn.disabled = false;
+      els.importSummary.textContent = t('importSummary', { decks: decksLabel(data.decks.length), cards: cardsLabel(cards) });
+      parts.push('<div class="success-box">' + escape(t('decksFound', { decks: decksLabel(data.decks.length), cards: cardsLabel(cards) })) + '</div>');
+      parts.push('<div class="preview-list">');
+      parts.push(data.files.map(function (file) {
+        return importFileRow(file.name, decksLabel(file.decks) + ' · ' + cardsLabel(file.cards));
+      }).join(''));
+      data.locked.forEach(function (item) {
+        parts.push(importFileRow(item.fileName, t('lockedFiles', { files: 1 })));
+      });
+      parts.push('</div>');
+    } else if (!data.locked.length) {
+      els.importConfirmBtn.disabled = true;
+      els.importSummary.textContent = '';
+      parts.push('<div class="error-box">' + escape(data.error || t('noValidFiles')) + '</div>');
+    } else {
+      els.importConfirmBtn.disabled = true;
+      els.importSummary.textContent = '';
+    }
+
+    if (data.locked.length) {
+      parts.push('<div class="success-box">' + escape(t('lockedFiles', { files: data.locked.length })) + '</div>');
+      parts.push('<div class="password-row">');
+      parts.push('  <input class="input" type="password" id="importPasswordInput" placeholder="' + escape(t('passwordLabel')) + '" autofocus>');
+      parts.push('  <button class="btn btn--primary" type="button" data-import-unlock>' + escape(t('unlock')) + '</button>');
+      parts.push('</div>');
+      parts.push('<div id="importPasswordError"></div>');
+    }
+
+    if (data.rejected.length) {
+      parts.push('<p class="preview-summary"><strong>' + escape(t('rejectedFiles')) + ' (' + data.rejected.length + ')</strong></p>');
+      parts.push('<div class="preview-list">');
+      parts.push(data.rejected.map(function (item) {
+        return importFileRow(item.name, item.reason, 'rejected');
+      }).join(''));
+      parts.push('</div>');
+    }
+
+    els.importPreview.innerHTML = parts.join('');
+
     const input = $('#importPasswordInput');
     if (input) setTimeout(function () { try { input.focus(); } catch (_) {} }, 40);
   }
@@ -1616,50 +1744,57 @@
   async function unlockImport() {
     const input = $('#importPasswordInput');
     const errorBox = $('#importPasswordError');
-    if (!input || !ui.importData.buffer) return;
+    if (!input) return;
     if (!input.value) {
       if (errorBox) errorBox.innerHTML = '<div class="error-box">' + escape(t('passwordRequired')) + '</div>';
       return;
     }
     const button = $('[data-import-unlock]');
     UI.setButtonLoading(button, true, t('unlock'));
-    try {
-      const payload = await LUB.decryptLub(ui.importData.buffer, input.value);
-      const decks = KK.parseJsonToDecks(payload, KK.fileBaseName(ui.importData.fileName));
-      showImportPreview(decks, ui.importData.fileName);
-    } catch (err) {
-      if (errorBox) errorBox.innerHTML = '<div class="error-box">' + escape(importErrorMessage(err)) + '</div>';
-      UI.setButtonLoading(button, false);
+
+    const pending = ui.importData.locked.slice();
+    const failed = [];
+    let firstError = null;
+
+    for (const item of pending) {
+      try {
+        const payload = await LUB.decryptLub(item.buffer, input.value);
+        const decks = KK.parseJsonToDecks(payload, KK.fileBaseName(item.fileName));
+        addImportedDecks(ui.importData, decks, item.fileName);
+      } catch (err) {
+        failed.push(item);
+        if (!firstError) firstError = err;
+      }
+    }
+
+    ui.importData.locked = failed;
+    renderImportPreview();
+
+    if (failed.length) {
+      const box = $('#importPasswordError');
+      if (box) {
+        const message = firstError && firstError.code === 'WRONG_PASSWORD'
+          ? t('wrongPassword')
+          : importErrorMessage(firstError || makeCodeError('PASSWORD_REQUIRED'));
+        box.innerHTML = '<div class="error-box">' + escape(message) + '</div>';
+      }
     }
   }
 
   function showImportPreview(decks, fileName) {
+    ui.importData = resetImportData();
     ui.importData.decks = decks;
-    ui.importData.needsPassword = false;
-    const cards = decks.reduce(function (sum, deck) { return sum + deck.cards.length; }, 0);
-    els.importSummary.textContent = t('importSummary', { decks: decksLabel(decks.length), cards: cardsLabel(cards) });
-    els.importConfirmBtn.disabled = false;
-    els.importPreview.innerHTML = [
-      '<div class="success-box">' + escape(t('decksFound', { decks: decksLabel(decks.length), cards: cardsLabel(cards) })) + '</div>',
-      '<div class="preview-list">',
-      decks.map(function (deck) {
-        return [
-          '<div class="preview-deck">',
-          '  <span class="preview-deck__icon">' + icon('book') + '</span>',
-          '  <div class="preview-deck__body">',
-          '    <div class="preview-deck__name">' + escape(deck.name) + '</div>',
-          '    <div class="preview-deck__meta">' + escape(cardsLabel(deck.cards.length)) + '</div>',
-          '  </div>',
-          '</div>'
-        ].join('');
-      }).join(''),
-      '</div>'
-    ].join('');
+    ui.importData.files = [{
+      name: fileName || 'JSON',
+      decks: decks.length,
+      cards: decks.reduce(function (sum, deck) { return sum + deck.cards.length; }, 0)
+    }];
+    renderImportPreview();
   }
 
   function showImportError(message) {
-    ui.importData.decks = [];
-    ui.importData.needsPassword = false;
+    ui.importData = resetImportData();
+    ui.importData.error = message;
     els.importConfirmBtn.disabled = true;
     els.importSummary.textContent = '';
     els.importPreview.innerHTML = '<div class="error-box">' + escape(message) + '</div>';
@@ -2077,6 +2212,53 @@
   }
 
   async function handleEditorBack() {
+    const ok = await confirmLeaveEditor();
+    if (!ok) return;
+    showView('library');
+  }
+
+  /* Zentrale Navigation fuer Kopfzeile, Logo und Handy-Leiste. */
+  async function requestNavigation(name) {
+    if (name === 'library' || name === 'test') {
+      if (ui.study && ui.study.active) {
+        const leftStudy = await handleStudyBack();
+        if (leftStudy === false) return;
+      }
+      if (ui.test && ui.test.active) {
+        if (name === 'library') {
+          const leftTest = await handleTestBack();
+          if (leftTest === false) return;
+        } else {
+          // "Test" erneut gedrueckt, waehrend ein Test laeuft: zurueck zur
+          // Test-Uebersicht (mit Nachfrage, damit nichts verloren geht).
+          const ok = await UI.confirm({
+            title: t('testExitTitle'),
+            message: t('testExitText'),
+            confirmText: t('testToOverview'),
+            cancelText: t('stay'),
+            danger: false
+          });
+          if (!ok) return;
+          resetTest();
+        }
+      }
+      if (ui.editor) {
+        const ok = await confirmLeaveEditor();
+        if (!ok) return;
+      }
+      resetStudy();
+      if (name === 'test') {
+        showTestSetup();
+      } else {
+        resetTest();
+        showView('library');
+      }
+      return;
+    }
+    showView(name);
+  }
+
+  async function confirmLeaveEditor() {
     if (ui.editor && ui.editor.dirty) {
       const ok = await UI.confirm({
         title: t('discardTitle'),
@@ -2085,10 +2267,10 @@
         cancelText: t('cancel'),
         danger: true
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
     ui.editor = null;
-    showView('library');
+    return true;
   }
 
   /* ======================================================================

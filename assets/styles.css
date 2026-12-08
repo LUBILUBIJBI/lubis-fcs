@@ -46,6 +46,7 @@ html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
+  overflow-x: clip;
   min-height: 100vh;
   color: var(--ink);
   background-color: var(--bg);
@@ -319,9 +320,15 @@ img, svg { display: block; }
   color: var(--ink-soft);
   font-size: 13px;
   font-weight: 700;
-  transition: background 0.2s, color 0.2s;
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
 }
-.lubi-app .nav-link:hover { color: var(--ink); background: rgba(255, 253, 248, 0.8); }
+/* Inaktiver Tab sieht trotzdem wie ein Knopf aus, nicht wie toter Text. */
+.lubi-app .nav-link:not(.is-active) {
+  background: rgba(255, 253, 248, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(38, 23, 15, 0.08);
+  color: var(--ink);
+}
+.lubi-app .nav-link:hover { color: var(--ink); background: rgba(255, 255, 252, 0.95); box-shadow: inset 0 0 0 1px rgba(38, 23, 15, 0.14); }
 .lubi-app .nav-link.is-active { background: var(--ink); color: #fff; box-shadow: var(--shadow-sm); }
 
 .lubi-app .header-actions {
@@ -1482,6 +1489,9 @@ main { min-height: calc(100vh - var(--header-h)); }
 .preview-deck__body { min-width: 0; flex: 1; }
 .preview-deck__name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .preview-deck__meta { color: var(--muted); font-size: 10px; }
+.preview-deck--rejected { border-color: rgba(184, 68, 51, 0.25); background: var(--danger-soft); }
+.preview-deck--rejected .preview-deck__icon { background: rgba(184, 68, 51, 0.14); color: var(--danger); }
+.preview-deck--rejected .preview-deck__name { color: var(--danger); }
 .preview-summary { color: var(--muted); font-size: 12px; }
 .error-box {
   margin-top: 16px;
@@ -1687,6 +1697,35 @@ main { min-height: calc(100vh - var(--header-h)); }
   .result-hero { flex-direction: column; text-align: center; align-items: center; }
   .result-actions { justify-content: center; }
   .site-footer__inner { flex-direction: column; gap: 12px; text-align: center; }
+}
+
+@media (min-width: 861px) and (max-width: 1079px) {
+  /* Kopfzeile kompakt: sonst quellen die Aktionen rechts aus dem Fenster. */
+  .lubi-app .site-header__inner { gap: 12px; }
+  .lubi-app .main-nav { gap: 2px; }
+  .lubi-app .main-nav .nav-link { padding: 8px 11px; }
+  .lubi-app .header-actions { gap: 6px; }
+  .lubi-app .header-actions [data-lubi-action="open-ai"],
+  .lubi-app .header-actions [data-lubi-action="open-import"] {
+    position: relative;
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  /* Text bleibt fuer Screenreader da, wird nur nicht angezeigt. */
+  .lubi-app .header-actions [data-lubi-action="open-ai"] span,
+  .lubi-app .header-actions [data-lubi-action="open-import"] span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .lubi-app .header-actions .btn svg { width: 18px; height: 18px; }
 }
 
 @media (max-width: 620px) {
@@ -2329,9 +2368,9 @@ body.has-install-banner { padding-bottom: calc(108px + env(safe-area-inset-botto
   .install-banner__action { grid-column: 1 / 2; }
 }
 
-/* Auf sehr schmalen Handys hat der AI-Button im Kopf keinen Platz mehr –
-   er bleibt über den Footer und die Startseite erreichbar. */
-@media (max-width: 430px) {
+/* Auf Handy und Tablet hat der AI-Button im Kopf keinen Platz mehr –
+   er sitzt in der Leiste unten (siehe .mobile-nav). */
+@media (max-width: 860px) {
   .lubi-app .header-actions [data-lubi-action="open-ai"] { display: none; }
 }
 
@@ -2342,6 +2381,72 @@ body.has-install-banner { padding-bottom: calc(108px + env(safe-area-inset-botto
   .lubi-app .flashcard { min-height: 300px; }
   .lubi-app .flashcard__body { padding: 16px 0 12px; }
   .lubi-app .card-text { font-size: clamp(24px, 5vw, 34px); }
+}
+
+/* ==========================================================================
+   Handy-Leiste unten (Bibliothek / Test / AI-Prompt)
+   ========================================================================== */
+.lubi-app .mobile-nav { display: none; }
+
+@media (max-width: 860px) {
+  .lubi-app .mobile-nav {
+    position: fixed;
+    z-index: 70;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid rgba(194, 85, 29, 0.18);
+    background: rgba(255, 253, 249, 0.97);
+    box-shadow: 0 -12px 30px rgba(120, 50, 15, 0.13);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .lubi-app .mobile-nav__item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 50px;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    color: #8c6a56;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    line-height: 1.1;
+  }
+  .lubi-app .mobile-nav__item svg { width: 21px; height: 21px; }
+  .lubi-app .mobile-nav__item.is-active {
+    background: rgba(255, 138, 61, 0.16);
+    color: #b9511b;
+  }
+  .lubi-app .mobile-nav__item:active { transform: scale(0.97); }
+
+  /* Platz, damit die Leiste nichts verdeckt */
+  .lubi-app .site-footer { margin-bottom: 78px; }
+  .lubi-app .install-banner { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  body.has-install-banner { padding-bottom: calc(210px + env(safe-area-inset-bottom, 0px)); }
+  .lubi-app .toast-container,
+  .lubi-toast-container { bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
+}
+
+html[data-theme="dark"] .lubi-app .mobile-nav {
+  border-top-color: rgba(255, 138, 61, 0.22);
+  background: rgba(31, 24, 19, 0.97);
+  box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.5);
+}
+html[data-theme="dark"] .lubi-app .mobile-nav__item { color: #b7a394; }
+html[data-theme="dark"] .lubi-app .mobile-nav__item.is-active {
+  background: rgba(255, 138, 61, 0.18);
+  color: #ffb066;
 }
 
 /* ==========================================================================
@@ -2400,6 +2505,18 @@ html[data-theme="dark"] .lubi-app {
 /* Kopf bleibt orange - nur Textfarben sichern */
 html[data-theme="dark"] .lubi-app .site-header .brand__name { color: #fff8f1; }
 
+/* Am PC gibt es keinen orangen Mobile-Kopf, deshalb dort dunkel hinterlegen -
+   sonst waere die helle Schrift auf hellem Grund unsichtbar. */
+@media (min-width: 821px) {
+  html[data-theme="dark"] .lubi-app .site-header {
+    border-bottom-color: rgba(255, 253, 249, 0.08);
+    background: rgba(20, 16, 13, 0.88);
+    backdrop-filter: blur(18px) saturate(1.1);
+    -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  }
+  html[data-theme="dark"] .lubi-app .site-header .brand__tagline { color: rgba(255, 253, 249, 0.72); }
+}
+
 /* Karten, Kacheln, Panels */
 html[data-theme="dark"] .lubi-app .deck-card {
   background: var(--surface);
@@ -2455,6 +2572,15 @@ html[data-theme="dark"] .lubi-app .deck-card__actions .btn:last-child {
   border-color: rgba(255, 138, 61, 0.32);
   color: var(--ink);
 }
+html[data-theme="dark"] .lubi-app .nav-link:not(.is-active) {
+  background: rgba(255, 253, 249, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 253, 249, 0.12);
+  color: #f3e6da;
+}
+html[data-theme="dark"] .lubi-app .nav-link:hover {
+  background: rgba(255, 253, 249, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 253, 249, 0.2);
+}
 html[data-theme="dark"] .lubi-app .nav-link.is-active {
   background: var(--green);
   color: #1a1109;
@@ -2473,6 +2599,10 @@ html[data-theme="dark"] .lubi-app .backup-bar {
 }
 html[data-theme="dark"] .lubi-app .backup-bar__icon { background: rgba(255, 138, 61, 0.16); color: var(--green); }
 html[data-theme="dark"] .lubi-app .backup-bar.is-warn .backup-bar__icon { background: rgba(255, 143, 122, 0.18); color: var(--danger); }
+html[data-theme="dark"] .lubi-app .error-box { border-color: rgba(255, 143, 122, 0.3); color: #ffb3a6; }
+html[data-theme="dark"] .lubi-app .preview-deck--rejected { border-color: rgba(255, 143, 122, 0.3); }
+html[data-theme="dark"] .lubi-app .preview-deck--rejected .preview-deck__icon { background: rgba(255, 143, 122, 0.18); }
+html[data-theme="dark"] .lubi-app .preview-deck--rejected .preview-deck__name { color: #ffb3a6; }
 
 /* Abschnitt "In drei Schritten" war im Hellen dunkel - im Dunkeln heller */
 html[data-theme="dark"] .lubi-app .how-it-works {
@@ -2577,6 +2707,15 @@ html[data-theme="dark"] .lubi-app .btn--dark:hover { --btn-bg: #ffe9d7; }
   .lubi-app .brand__name { font-size: 14px; }
   .lubi-app .lang-select__input { max-width: 68px; }
   .lubi-app .theme-toggle { width: 32px; min-width: 32px; }
+}
+/* Sehr kleine Handys (320-360 px): Kopfzeile bleibt einzeilig */
+@media (max-width: 360px) {
+  .lubi-app .brand__name { font-size: 12.5px; letter-spacing: -0.02em; }
+  .lubi-app .brand__mark { width: 30px; height: 30px; }
+  .lubi-app .brand__mark span:nth-child(3) { font-size: 13px; }
+  .lubi-app .header-actions { gap: 3px; }
+  .lubi-app .header-actions .btn { width: 32px; min-width: 32px; min-height: 32px; }
+  .lubi-app .lang-select__input { max-width: 50px; padding: 0 14px 0 6px; font-size: 9.5px; }
 }
 
 /* Sanftes Umschalten */
