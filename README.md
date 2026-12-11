@@ -50,7 +50,12 @@ On iOS 26 you can leave **"Open as Web App"** enabled.
 2. **Study** – reveal the answer, then choose *Got it* or *Practise again*.
    Set how often a card must be right in a row before it counts as learned.
    On a phone: swipe up to reveal, right = got it, left = again.
-3. **Test** – several decks at once, with a result and a list of mistakes.
+3. **Test** – several decks at once, with three modes: **type in** (automatic
+   check), **self-check** (like study: reveal, judge yourself, and set how many
+   correct answers in a row a card needs, 1–10; always all selected cards, no
+   total question count) and **points**
+   (each card collects +1/−1, max points 1–10, cards repeat until they reach it).
+   Result with a list of mistakes.
    On a phone: tap **Test** in the bottom bar – all decks are preselected, so you can
    start right away.
 4. **Export** – as `.lub` (encrypted, optionally password protected) or as open `.json`.

@@ -641,6 +641,12 @@
       testDeckList: $('#testDeckList'),
       testSelectionMeta: $('#testSelectionMeta'),
       testDirection: $('#testDirection'),
+      testModeList: $('#testModeList'),
+      testMaxPointsCard: $('#testMaxPointsCard'),
+      testMaxPointsValue: $('#testMaxPointsValue'),
+      testGoalCard: $('#testGoalCard'),
+      testGoalValue: $('#testGoalValue'),
+      testCountCard: $('#testCountCard'),
       startTestBtn: $('#startTestBtn'),
       testProgressBar: $('#testProgressBar'),
       testProgressText: $('#testProgressText'),
@@ -652,6 +658,14 @@
       testAnswerForm: $('#testAnswerForm'),
       testAnswerInput: $('#testAnswerInput'),
       testBeforeSubmit: $('#testBeforeSubmit'),
+      testPointsBadge: $('#testPointsBadge'),
+      testSelf: $('#testSelf'),
+      testRevealBox: $('#testRevealBox'),
+      testRevealText: $('#testRevealText'),
+      testRevealBtn: $('#testRevealBtn'),
+      testGradeActions: $('#testGradeActions'),
+      testRightBtn: $('#testRightBtn'),
+      testWrongBtn: $('#testWrongBtn'),
       testFeedback: $('#testFeedback'),
       scoreRing: $('#scoreRing'),
       scoreValue: $('#scoreValue'),
@@ -707,7 +721,7 @@
       studySettings: { goal: 3, shuffle: true, direction: 'front' },
       test: null,
       testResult: null,
-      testSettings: { selected: [], count: 'all', direction: 'front' },
+      testSettings: { selected: [], count: 'all', direction: 'front', mode: 'type', maxPoints: 3, goal: 3 },
       editor: null,
       importData: { decks: [], files: [], rejected: [], locked: [], error: '' },
       exportDeckId: null,
@@ -1206,6 +1220,12 @@
     els.testCount.value = ui.testSettings.count || 'all';
     renderTestDeckList();
     renderTestDirectionButtons();
+    renderTestModeList();
+    els.testMaxPointsCard.hidden = ui.testSettings.mode !== 'points';
+    els.testMaxPointsValue.textContent = String(ui.testSettings.maxPoints || 3);
+    els.testGoalCard.hidden = ui.testSettings.mode !== 'self';
+    els.testGoalValue.textContent = String(ui.testSettings.goal || 3);
+    els.testCountCard.hidden = ui.testSettings.mode === 'self';
 
     const selectedDecks = ui.testSettings.selected.map(deckById).filter(Boolean);
     const selectedCards = selectedDecks.reduce(function (sum, deck) { return sum + cardCount(deck); }, 0);
@@ -1257,6 +1277,33 @@
     }).join('');
   }
 
+  function renderTestModeList() {
+    const modes = [
+      { id: 'type', name: t('testModeType'), desc: t('testModeTypeDesc') },
+      { id: 'self', name: t('testModeSelf'), desc: t('testModeSelfDesc') },
+      { id: 'points', name: t('testModePoints'), desc: t('testModePointsDesc') }
+    ];
+    els.testModeList.innerHTML = modes.map(function (mode) {
+      const active = (ui.testSettings.mode || 'type') === mode.id;
+      return [
+        '<button class="mode-option' + (active ? ' is-active' : '') + '" type="button" role="radio" aria-checked="' + (active ? 'true' : 'false') + '" data-test-mode="' + mode.id + '">',
+        '  <span class="mode-option__name">' + escape(mode.name) + '</span>',
+        '  <span class="mode-option__desc">' + escape(mode.desc) + '</span>',
+        '</button>'
+      ].join('');
+    }).join('');
+  }
+
+  function adjustTestMaxPoints(delta) {
+    ui.testSettings.maxPoints = KK.clamp((ui.testSettings.maxPoints || 3) + delta, 1, 10);
+    if (els.testMaxPointsValue) els.testMaxPointsValue.textContent = String(ui.testSettings.maxPoints);
+  }
+
+  function adjustTestGoal(delta) {
+    ui.testSettings.goal = KK.clamp((ui.testSettings.goal || 3) + delta, 1, 10);
+    if (els.testGoalValue) els.testGoalValue.textContent = String(ui.testSettings.goal);
+  }
+
   function handleDeckCheckChange(event) {
     const input = event.target.closest('input[data-lubi-deck-id]');
     if (!input) return;
@@ -1293,7 +1340,10 @@
       return;
     }
     let pool = KK.shuffleArray(cards);
-    if (ui.testSettings.count !== 'all') {
+    const mode = ui.testSettings.mode || 'type';
+    // Selbst pruefen laeuft wie der Lernmodus ueber alle Karten; die
+    // einzige Zahl, die zaehlt, ist die Serie (nicht die Gesamtzahl).
+    if (mode !== 'self' && ui.testSettings.count !== 'all') {
       const limit = parseInt(ui.testSettings.count, 10);
       if (limit > 0) pool = pool.slice(0, limit);
     }
@@ -1314,59 +1364,135 @@
       };
     });
     ui.testResult = null;
-    ui.test = {
-      questions: questions,
-      index: 0,
-      answers: [],
-      submitted: false,
-      currentAnswer: '',
-      startedAt: Date.now(),
-      active: true
-    };
+    ui.test = createTestSession(mode, createTestSettings(ui.testSettings), questions);
     renderTest();
   }
 
+  function createTestSettings(source) {
+    return {
+      goal: KK.clamp(source.goal || 3, 1, 10),
+      maxPoints: KK.clamp(source.maxPoints || 3, 1, 10)
+    };
+  }
+
+  function createTestSession(mode, settings, questions) {
+    const queueMode = mode === 'points' || mode === 'self';
+    return {
+      mode: mode,
+      goal: settings.goal || 3,
+      maxPoints: settings.maxPoints || 3,
+      questions: questions,
+      queue: queueMode ? questions.map(function (_, index) { return index; }) : [],
+      index: 0,
+      answers: [],
+      submitted: false,
+      revealed: false,
+      currentAnswer: '',
+      points: {},
+      streaks: {},
+      masteredCount: 0,
+      startedAt: Date.now(),
+      active: true
+    };
+  }
+
   function currentTestQuestion() {
-    return ui.test && ui.test.questions[ui.test.index] ? ui.test.questions[ui.test.index] : null;
+    const test = ui.test;
+    if (!test) return null;
+    if (test.mode === 'points' || test.mode === 'self') {
+      const index = test.queue[0];
+      return typeof index === 'number' ? test.questions[index] : null;
+    }
+    return test.questions[test.index] || null;
+  }
+
+  function testQuestionKey(question) {
+    return question.deckId + '|' + question.cardId + '|' + question.direction;
+  }
+
+  function formatPoints(value) {
+    return String(value).replace('-', '−');
   }
 
   function renderTestSession() {
     const test = ui.test;
-    const question = currentTestQuestion();
-    if (!test || !test.active || !question) return;
+    if (!test || !test.active) return;
+    const isPoints = test.mode === 'points';
+    const isSelf = test.mode === 'self' || isPoints;
+    const queueMode = isPoints || test.mode === 'self';
+    const graded = test.submitted ? test.answers[test.answers.length - 1] : null;
+    // Bei Punkte/Selbst-pruefen steht nach der Bewertung schon die naechste Karte
+    // vorne. Deshalb im Feedback immer die gerade bewertete Frage zeigen.
+    const question = graded ? graded.question : currentTestQuestion();
+    if (!question) return;
 
     els.testSetup.hidden = true;
     els.testResult.hidden = true;
     els.testSession.hidden = false;
 
-    const progress = (test.index / test.questions.length) * 100;
+    const done = queueMode ? test.masteredCount : test.index;
+    const progress = (done / test.questions.length) * 100;
     els.testProgressBar.style.width = progress + '%';
-    els.testProgressText.textContent = t('testQuestionCounter', { current: test.index + 1, total: test.questions.length });
+    if (queueMode) {
+      els.testProgressText.textContent = t('testPointsProgress', { done: done, total: test.questions.length });
+    } else {
+      els.testProgressText.textContent = t('testQuestionCounter', { current: test.index + 1, total: test.questions.length });
+    }
+
+    if (isPoints) {
+      const pointsNow = graded ? graded.pointsAfter : (test.points[test.queue[0]] || 0);
+      els.testPointsBadge.textContent = t('testPointsBadge', { points: formatPoints(pointsNow), max: test.maxPoints });
+    } else if (test.mode === 'self') {
+      const streakNow = graded ? graded.streakAfter : (test.streaks[test.queue[0]] || 0);
+      els.testPointsBadge.textContent = t('studyStreak', { n: streakNow, goal: test.goal });
+    }
+    els.testPointsBadge.hidden = !isSelf;
+
     els.testDeckBadge.textContent = question.deckName;
+    els.testQuestionCounter.hidden = queueMode;
     els.testQuestionCounter.textContent = t('testQuestionCounter', { current: test.index + 1, total: test.questions.length });
     els.testPromptLang.textContent = t('question');
     els.testPromptText.textContent = question.prompt;
-    els.testInstruction.textContent = t('testInstruction');
+    els.testInstruction.textContent = isSelf ? t('testSelfInstruction') : t('testInstruction');
+
+    const showForm = test.mode === 'type' && !test.submitted;
     els.testAnswerInput.value = test.currentAnswer || '';
     els.testAnswerInput.disabled = false;
-    els.testAnswerForm.hidden = false;
-    els.testBeforeSubmit.hidden = false;
-    els.testFeedback.hidden = true;
+    els.testAnswerForm.hidden = !showForm;
+    els.testBeforeSubmit.hidden = !showForm;
+
+    els.testSelf.hidden = !isSelf || test.submitted;
+    els.testRevealBox.hidden = !isSelf || !test.revealed;
+    els.testRevealText.textContent = question.answer;
+    els.testRevealBtn.hidden = !isSelf || test.revealed;
+    els.testGradeActions.hidden = !isSelf || !test.revealed;
+
+    els.testFeedback.hidden = !test.submitted;
     els.testFeedback.innerHTML = '';
-    els.testAnswerInput.focus();
+
+    if (showForm) {
+      els.testAnswerInput.focus();
+    }
 
     if (test.submitted) {
-      const answer = test.answers[test.answers.length - 1];
-      els.testAnswerForm.hidden = true;
-      els.testBeforeSubmit.hidden = true;
-      els.testFeedback.hidden = false;
+      const answer = graded;
       els.testFeedback.className = 'feedback ' + (answer.correct ? 'feedback--correct' : 'feedback--wrong');
       const title = answer.correct ? t('testCorrect') : t('testWrong');
       const answerText = '<div class="feedback__answer">' + escape(t('testCorrectAnswer')) + ': <strong>' + escape(question.answer) + '</strong></div>';
-      const last = test.index >= test.questions.length - 1;
+      let pointsText = '';
+      if (isPoints) {
+        const delta = answer.delta > 0 ? t('testPointPlus') : t('testPointMinus');
+        pointsText = '<div class="feedback__points">' + escape(delta) +
+          (answer.mastered ? ' · ' + escape(t('testMastered')) : '') + '</div>';
+      } else if (test.mode === 'self') {
+        pointsText = '<div class="feedback__points">' + escape(t('studyStreak', { n: answer.streakAfter, goal: test.goal })) +
+          (answer.mastered ? ' · ' + escape(t('testMastered')) : '') + '</div>';
+      }
+      const last = queueMode ? test.queue.length === 0 : test.index >= test.questions.length - 1;
       els.testFeedback.innerHTML = [
         '<div class="feedback__title">' + escape(title) + '</div>',
         answerText,
+        pointsText,
         '<div class="feedback__actions">',
         '  <button class="btn btn--primary btn--sm" type="button" data-lubi-action="test-next">' + escape(last ? t('showResult') : t('nextQuestion')) + '</button>',
         '</div>'
@@ -1378,10 +1504,57 @@
     }
   }
 
+  function revealTestAnswer() {
+    const test = ui.test;
+    if (!test || !test.active || test.submitted || test.mode === 'type' || test.revealed) return;
+    test.revealed = true;
+    renderTestSession();
+    setTimeout(function () { try { els.testRightBtn.focus(); } catch (_) {} }, 30);
+  }
+
+  function gradeSelfTest(correct) {
+    const test = ui.test;
+    if (!test || !test.active || test.submitted) return;
+    const question = currentTestQuestion();
+    if (!question) return;
+    const answer = {
+      question: question,
+      userAnswer: '',
+      skipped: false,
+      correct: !!correct,
+      self: true
+    };
+    if (test.mode === 'points') {
+      const index = test.queue[0];
+      const delta = correct ? 1 : -1;
+      const after = (test.points[index] || 0) + delta;
+      test.points[index] = after;
+      answer.delta = delta;
+      answer.pointsAfter = after;
+      answer.mastered = after >= test.maxPoints;
+      test.queue.shift();
+      if (answer.mastered) test.masteredCount += 1;
+      else test.queue.push(index);
+    } else if (test.mode === 'self') {
+      const index = test.queue[0];
+      const streak = correct ? (test.streaks[index] || 0) + 1 : 0;
+      test.streaks[index] = streak;
+      answer.streakAfter = streak;
+      answer.mastered = streak >= test.goal;
+      test.queue.shift();
+      if (answer.mastered) test.masteredCount += 1;
+      else test.queue.push(index);
+    }
+    test.revealed = true;
+    test.answers.push(answer);
+    test.submitted = true;
+    renderTestSession();
+  }
+
   function submitTestAnswer(value, skipped) {
     const test = ui.test;
     const question = currentTestQuestion();
-    if (!test || !test.active || !question || test.submitted) return;
+    if (!test || !test.active || !question || test.submitted || test.mode !== 'type') return;
     const trimmed = String(value || '').trim();
     if (!skipped && !trimmed) {
       UI.toast(t('testAnswerEmpty'), 'error');
@@ -1404,12 +1577,24 @@
   function nextTestQuestion() {
     const test = ui.test;
     if (!test || !test.submitted) return;
+    if (test.mode === 'points' || test.mode === 'self') {
+      if (!test.queue.length) {
+        finishTest();
+        return;
+      }
+      test.submitted = false;
+      test.revealed = false;
+      test.currentAnswer = '';
+      renderTestSession();
+      return;
+    }
     if (test.index >= test.questions.length - 1) {
       finishTest();
       return;
     }
     test.index += 1;
     test.submitted = false;
+    test.revealed = false;
     test.currentAnswer = '';
     renderTestSession();
   }
@@ -1420,11 +1605,16 @@
     test.active = false;
     const correct = test.answers.filter(function (answer) { return answer.correct; }).length;
     const total = test.questions.length;
+    const attempts = test.answers.length;
     ui.testResult = {
+      mode: test.mode || 'type',
+      goal: test.goal || 3,
+      maxPoints: test.maxPoints || 3,
       answers: test.answers,
       correct: correct,
       total: total,
-      score: total ? Math.round((correct / total) * 100) : 0,
+      attempts: attempts,
+      score: attempts ? Math.round((correct / attempts) * 100) : 0,
       startedAt: test.startedAt
     };
     ui.test = null;
@@ -1442,39 +1632,53 @@
     if (result.score === 100) els.resultTitle.textContent = t('resultPerfect');
     else if (result.score >= 70) els.resultTitle.textContent = t('resultGreat');
     else els.resultTitle.textContent = t('resultKeep');
-    els.resultText.textContent = t('resultScore', { correct: result.correct, total: result.total });
+    if (result.mode === 'points' || result.mode === 'self') {
+      els.resultText.textContent = t('resultPoints', {
+        cards: result.total,
+        attempts: result.attempts,
+        correct: result.correct,
+        wrong: result.attempts - result.correct
+      });
+    } else {
+      els.resultText.textContent = t('resultScore', { correct: result.correct, total: result.total });
+    }
 
-    const wrong = result.answers.filter(function (answer) { return !answer.correct; });
+    const wrong = uniqueWrongAnswers(result.answers);
     els.retryMistakesBtn.hidden = wrong.length === 0;
     els.resultReview.hidden = wrong.length === 0;
     if (wrong.length) {
-      els.reviewList.innerHTML = wrong.map(function (answer) {
-        const q = answer.question;
+      els.reviewList.innerHTML = wrong.map(function (question) {
         return [
           '<div class="review-row">',
-          '  <div><div class="review-row__label">' + escape(t('question')) + '</div><div class="review-row__value">' + escape(q.prompt) + '</div></div>',
-          '  <div><div class="review-row__label">' + escape(t('testCorrectAnswer')) + '</div><div class="review-row__value review-row__value--right">' + escape(q.answer) + '</div></div>',
+          '  <div><div class="review-row__label">' + escape(t('question')) + '</div><div class="review-row__value">' + escape(question.prompt) + '</div></div>',
+          '  <div><div class="review-row__label">' + escape(t('testCorrectAnswer')) + '</div><div class="review-row__value review-row__value--right">' + escape(question.answer) + '</div></div>',
           '</div>'
         ].join('');
       }).join('');
     }
   }
 
+  function uniqueWrongAnswers(answers) {
+    const seen = {};
+    const wrong = [];
+    answers.forEach(function (answer) {
+      if (answer.correct) return;
+      const key = testQuestionKey(answer.question);
+      if (seen[key]) return;
+      seen[key] = true;
+      wrong.push(answer.question);
+    });
+    return wrong;
+  }
+
   function retryMistakes() {
     const result = ui.testResult;
     if (!result) return;
-    const wrong = result.answers.filter(function (answer) { return !answer.correct; }).map(function (answer) { return answer.question; });
+    const wrong = uniqueWrongAnswers(result.answers);
     if (!wrong.length) return;
     ui.testResult = null;
-    ui.test = {
-      questions: wrong,
-      index: 0,
-      answers: [],
-      submitted: false,
-      currentAnswer: '',
-      startedAt: Date.now(),
-      active: true
-    };
+    const mode = result.mode || 'type';
+    ui.test = createTestSession(mode, { goal: result.goal || 3, maxPoints: result.maxPoints || 3 }, wrong);
     renderTest();
   }
 
@@ -2348,6 +2552,19 @@
     });
 
     els.startTestBtn.addEventListener('click', startTest);
+    els.testModeList.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-test-mode]');
+      if (!button) return;
+      ui.testSettings.mode = button.getAttribute('data-test-mode');
+      renderTestSetup();
+    });
+    $('#testMaxPointsDown').addEventListener('click', function () { adjustTestMaxPoints(-1); });
+    $('#testMaxPointsUp').addEventListener('click', function () { adjustTestMaxPoints(1); });
+    $('#testGoalDown').addEventListener('click', function () { adjustTestGoal(-1); });
+    $('#testGoalUp').addEventListener('click', function () { adjustTestGoal(1); });
+    els.testRevealBtn.addEventListener('click', revealTestAnswer);
+    els.testRightBtn.addEventListener('click', function () { gradeSelfTest(true); });
+    els.testWrongBtn.addEventListener('click', function () { gradeSelfTest(false); });
     els.testDirection.addEventListener('click', function (event) {
       const button = event.target.closest('[data-test-direction]');
       if (!button) return;
@@ -2500,6 +2717,23 @@
       } else if (ui.study.revealed && (event.key === 'ArrowRight' || event.key === '2')) {
         event.preventDefault();
         gradeStudy(true);
+      }
+    }
+    if (ui.view === 'test' && ui.test && ui.test.active && ui.test.mode !== 'type') {
+      if (isTyping) return;
+      const test = ui.test;
+      if (test.submitted && (event.key === ' ' || event.key === 'Enter')) {
+        event.preventDefault();
+        nextTestQuestion();
+      } else if (!test.submitted && !test.revealed && (event.key === ' ' || event.key === 'Enter')) {
+        event.preventDefault();
+        revealTestAnswer();
+      } else if (!test.submitted && test.revealed && (event.key === 'ArrowLeft' || event.key === '1')) {
+        event.preventDefault();
+        gradeSelfTest(false);
+      } else if (!test.submitted && test.revealed && (event.key === 'ArrowRight' || event.key === '2')) {
+        event.preventDefault();
+        gradeSelfTest(true);
       }
     }
   }

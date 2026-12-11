@@ -36,7 +36,7 @@
        darf die Handy-Leiste auf dem PC nicht unten auftauchen. */
     @media (min-width: 861px) { .mobile-nav { display: none !important; } }
   </style>
-  <link rel="stylesheet" href="assets/styles.css?v=13">
+  <link rel="stylesheet" href="assets/styles.css?v=16">
 </head>
 <body class="lubi-app">
   <header class="site-header">
@@ -346,6 +346,28 @@
             </div>
             <div class="test-options">
               <div class="option-card">
+                <span class="option-card__label" data-i18n="testModeLabel">Test-Modus</span>
+                <div class="mode-list" id="testModeList" role="radiogroup"></div>
+              </div>
+              <div class="option-card" id="testGoalCard" hidden>
+                <span class="option-card__label" data-i18n="goalLabel">Richtig in Folge</span>
+                <div class="stepper">
+                  <button class="stepper__btn" type="button" id="testGoalDown" aria-label="Weniger">−</button>
+                  <span class="stepper__value" id="testGoalValue">3</span>
+                  <button class="stepper__btn" type="button" id="testGoalUp" aria-label="Mehr">+</button>
+                </div>
+                <p class="option-card__hint" data-i18n="goalHint">So oft musst du jede Karte nacheinander richtig haben.</p>
+              </div>
+              <div class="option-card" id="testMaxPointsCard" hidden>
+                <span class="option-card__label" data-i18n="maxPointsLabel">Max. Punkte pro Vokabel</span>
+                <div class="stepper">
+                  <button class="stepper__btn" type="button" id="testMaxPointsDown" aria-label="Weniger">−</button>
+                  <span class="stepper__value" id="testMaxPointsValue">3</span>
+                  <button class="stepper__btn" type="button" id="testMaxPointsUp" aria-label="Mehr">+</button>
+                </div>
+                <p class="option-card__hint" data-i18n="maxPointsHint">Richtig = +1 Punkt, falsch = −1 Punkt. Die Vokabel kommt wieder, bis sie das Maximum erreicht hat.</p>
+              </div>
+              <div class="option-card" id="testCountCard">
                 <label class="option-card__label" for="testCount" data-i18n="questionCount">Anzahl Fragen</label>
                 <select class="select" id="testCount" style="margin-top:9px">
                   <option value="all" data-i18n="allCards">Alle Karten</option>
@@ -379,12 +401,30 @@
           <div class="test-card">
             <div class="test-card__head">
               <span class="badge badge--green" id="testDeckBadge"></span>
+              <span class="badge badge--lime" id="testPointsBadge" hidden></span>
               <span class="card-counter" id="testQuestionCounter"></span>
             </div>
             <div class="test-question">
               <span class="card-lang" id="testPromptLang"></span>
               <div class="test-question__prompt" id="testPromptText"></div>
               <p class="test-question__instruction" id="testInstruction"></p>
+            </div>
+            <div class="test-self" id="testSelf" hidden>
+              <div class="test-reveal" id="testRevealBox" hidden>
+                <span class="card-lang" data-i18n="answer">Antwort</span>
+                <div class="test-reveal__text" id="testRevealText"></div>
+              </div>
+              <div class="test-self__reveal">
+                <button class="btn btn--primary btn--lg" type="button" id="testRevealBtn" data-i18n="answerShow">Antwort zeigen</button>
+              </div>
+              <div class="grade-actions" id="testGradeActions" hidden>
+                <button class="btn btn--danger-soft btn--lg" type="button" id="testWrongBtn">
+                  <span data-i18n="gradeIncorrect">Falsch</span>
+                </button>
+                <button class="btn btn--success btn--lg" type="button" id="testRightBtn">
+                  <span data-i18n="gradeCorrect">Richtig</span>
+                </button>
+              </div>
             </div>
             <form id="testAnswerForm" autocomplete="off">
               <div class="answer-form">
@@ -664,14 +704,14 @@
     <button class="install-banner__close" type="button" id="installBannerClose" aria-label="Hinweis schließen">×</button>
   </aside>
 
-  <script src="assets/core.js?v=13"></script>
-  <script src="assets/lub.js?v=13"></script>
-  <script src="assets/ui.js?v=13"></script>
-  <script src="assets/languages.js?v=13"></script>
-  <script src="assets/languages-it.js?v=13"></script>
-  <script src="assets/languages-tr.js?v=13"></script>
-  <script src="assets/mobile.js?v=13"></script>
-  <script src="assets/zip.js?v=13"></script>
-  <script src="assets/app.js?v=13"></script>
+  <script src="assets/core.js?v=16"></script>
+  <script src="assets/lub.js?v=16"></script>
+  <script src="assets/ui.js?v=16"></script>
+  <script src="assets/languages.js?v=16"></script>
+  <script src="assets/languages-it.js?v=16"></script>
+  <script src="assets/languages-tr.js?v=16"></script>
+  <script src="assets/mobile.js?v=16"></script>
+  <script src="assets/zip.js?v=16"></script>
+  <script src="assets/app.js?v=16"></script>
 </body>
 </html>

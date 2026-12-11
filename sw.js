@@ -1,7 +1,7 @@
 /* LUBI's Flashcards – service worker
    Network-first for pages, stale-while-revalidate for assets.
    Bump CACHE when the app shell changes in a way that must not wait one reload. */
-const CACHE = 'lubi-flashcards-v13';
+const CACHE = 'lubi-flashcards-v16';
 
 const SHELL = [
   './',
