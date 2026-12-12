@@ -644,6 +644,10 @@
       testModeList: $('#testModeList'),
       testMaxPointsCard: $('#testMaxPointsCard'),
       testMaxPointsValue: $('#testMaxPointsValue'),
+      testEliminateCard: $('#testEliminateCard'),
+      testEliminateToggle: $('#testEliminateToggle'),
+      testMinPointsCard: $('#testMinPointsCard'),
+      testMinPointsValue: $('#testMinPointsValue'),
       testGoalCard: $('#testGoalCard'),
       testGoalValue: $('#testGoalValue'),
       testCountCard: $('#testCountCard'),
@@ -671,7 +675,10 @@
       scoreValue: $('#scoreValue'),
       resultTitle: $('#resultTitle'),
       resultText: $('#resultText'),
+      resultEliminated: $('#resultEliminated'),
       retryMistakesBtn: $('#retryMistakesBtn'),
+      retryEliminatedBtn: $('#retryEliminatedBtn'),
+      downloadLessonBtn: $('#downloadLessonBtn'),
       resultReview: $('#resultReview'),
       reviewList: $('#reviewList'),
       editorTitle: $('#editorTitle'),
@@ -721,7 +728,7 @@
       studySettings: { goal: 3, shuffle: true, direction: 'front' },
       test: null,
       testResult: null,
-      testSettings: { selected: [], count: 'all', direction: 'front', mode: 'type', maxPoints: 3, goal: 3 },
+      testSettings: { selected: [], count: 'all', direction: 'front', mode: 'type', maxPoints: 3, goal: 3, eliminate: false, minPoints: -3 },
       editor: null,
       importData: { decks: [], files: [], rejected: [], locked: [], error: '' },
       exportDeckId: null,
@@ -1223,6 +1230,10 @@
     renderTestModeList();
     els.testMaxPointsCard.hidden = ui.testSettings.mode !== 'points';
     els.testMaxPointsValue.textContent = String(ui.testSettings.maxPoints || 3);
+    els.testEliminateCard.hidden = ui.testSettings.mode !== 'points';
+    els.testEliminateToggle.checked = !!ui.testSettings.eliminate;
+    els.testMinPointsCard.hidden = ui.testSettings.mode !== 'points' || !ui.testSettings.eliminate;
+    els.testMinPointsValue.textContent = formatPoints(ui.testSettings.minPoints || -3);
     els.testGoalCard.hidden = ui.testSettings.mode !== 'self';
     els.testGoalValue.textContent = String(ui.testSettings.goal || 3);
     els.testCountCard.hidden = ui.testSettings.mode === 'self';
@@ -1304,6 +1315,11 @@
     if (els.testGoalValue) els.testGoalValue.textContent = String(ui.testSettings.goal);
   }
 
+  function adjustTestMinPoints(delta) {
+    ui.testSettings.minPoints = KK.clamp((ui.testSettings.minPoints || -3) + delta, -10, -1);
+    if (els.testMinPointsValue) els.testMinPointsValue.textContent = formatPoints(ui.testSettings.minPoints);
+  }
+
   function handleDeckCheckChange(event) {
     const input = event.target.closest('input[data-lubi-deck-id]');
     if (!input) return;
@@ -1371,16 +1387,21 @@
   function createTestSettings(source) {
     return {
       goal: KK.clamp(source.goal || 3, 1, 10),
-      maxPoints: KK.clamp(source.maxPoints || 3, 1, 10)
+      maxPoints: KK.clamp(source.maxPoints || 3, 1, 10),
+      eliminate: !!source.eliminate,
+      minPoints: KK.clamp(source.minPoints || -3, -10, -1)
     };
   }
 
   function createTestSession(mode, settings, questions) {
     const queueMode = mode === 'points' || mode === 'self';
+    const eliminate = mode === 'points' && !!settings.eliminate;
     return {
       mode: mode,
       goal: settings.goal || 3,
       maxPoints: settings.maxPoints || 3,
+      eliminate: eliminate,
+      minPoints: KK.clamp(settings.minPoints || -3, -10, -1),
       questions: questions,
       queue: queueMode ? questions.map(function (_, index) { return index; }) : [],
       index: 0,
@@ -1390,7 +1411,9 @@
       currentAnswer: '',
       points: {},
       streaks: {},
+      eliminated: {},
       masteredCount: 0,
+      eliminatedCount: 0,
       startedAt: Date.now(),
       active: true
     };
@@ -1430,12 +1453,21 @@
     els.testResult.hidden = true;
     els.testSession.hidden = false;
 
-    const done = queueMode ? test.masteredCount : test.index;
+    const done = queueMode ? test.masteredCount + test.eliminatedCount : test.index;
     const progress = (done / test.questions.length) * 100;
     els.testProgressBar.style.width = progress + '%';
     if (queueMode) {
-      els.testProgressText.textContent = t('testPointsProgress', { done: done, total: test.questions.length });
+      if (isPoints && test.eliminate) {
+        els.testProgressText.textContent = t('testPointsProgressEliminated', {
+          done: done,
+          total: test.questions.length,
+          eliminated: test.eliminatedCount
+        });
+      } else {
+        els.testProgressText.textContent = t('testPointsProgress', { done: done, total: test.questions.length });
+      }
     } else {
+      els.testQuestionCounter.hidden = queueMode;
       els.testProgressText.textContent = t('testQuestionCounter', { current: test.index + 1, total: test.questions.length });
     }
 
@@ -1483,7 +1515,8 @@
       if (isPoints) {
         const delta = answer.delta > 0 ? t('testPointPlus') : t('testPointMinus');
         pointsText = '<div class="feedback__points">' + escape(delta) +
-          (answer.mastered ? ' · ' + escape(t('testMastered')) : '') + '</div>';
+          (answer.mastered ? ' · ' + escape(t('testMastered')) : '') +
+          (answer.eliminated ? ' · ' + escape(t('testEliminated')) : '') + '</div>';
       } else if (test.mode === 'self') {
         pointsText = '<div class="feedback__points">' + escape(t('studyStreak', { n: answer.streakAfter, goal: test.goal })) +
           (answer.mastered ? ' · ' + escape(t('testMastered')) : '') + '</div>';
@@ -1532,9 +1565,13 @@
       answer.delta = delta;
       answer.pointsAfter = after;
       answer.mastered = after >= test.maxPoints;
+      answer.eliminated = !!test.eliminate && after <= test.minPoints;
       test.queue.shift();
       if (answer.mastered) test.masteredCount += 1;
-      else test.queue.push(index);
+      else if (answer.eliminated) {
+        test.eliminatedCount += 1;
+        test.eliminated[index] = true;
+      } else test.queue.push(index);
     } else if (test.mode === 'self') {
       const index = test.queue[0];
       const streak = correct ? (test.streaks[index] || 0) + 1 : 0;
@@ -1606,10 +1643,16 @@
     const correct = test.answers.filter(function (answer) { return answer.correct; }).length;
     const total = test.questions.length;
     const attempts = test.answers.length;
+    const eliminated = Object.keys(test.eliminated || {}).map(function (index) {
+      return test.questions[parseInt(index, 10)];
+    }).filter(Boolean);
     ui.testResult = {
       mode: test.mode || 'type',
       goal: test.goal || 3,
       maxPoints: test.maxPoints || 3,
+      minPoints: test.minPoints || -3,
+      eliminate: !!test.eliminate,
+      eliminated: eliminated,
       answers: test.answers,
       correct: correct,
       total: total,
@@ -1642,6 +1685,12 @@
     } else {
       els.resultText.textContent = t('resultScore', { correct: result.correct, total: result.total });
     }
+
+    const eliminated = Array.isArray(result.eliminated) ? result.eliminated : [];
+    els.resultEliminated.hidden = eliminated.length === 0;
+    els.resultEliminated.textContent = eliminated.length ? t('resultEliminated', { count: eliminated.length }) : '';
+    els.retryEliminatedBtn.hidden = eliminated.length === 0;
+    els.downloadLessonBtn.hidden = eliminated.length === 0;
 
     const wrong = uniqueWrongAnswers(result.answers);
     els.retryMistakesBtn.hidden = wrong.length === 0;
@@ -1678,8 +1727,90 @@
     if (!wrong.length) return;
     ui.testResult = null;
     const mode = result.mode || 'type';
-    ui.test = createTestSession(mode, { goal: result.goal || 3, maxPoints: result.maxPoints || 3 }, wrong);
+    ui.test = createTestSession(mode, {
+      goal: result.goal || 3,
+      maxPoints: result.maxPoints || 3,
+      minPoints: result.minPoints || -3,
+      eliminate: false
+    }, wrong);
     renderTest();
+  }
+
+  function retryEliminated() {
+    const result = ui.testResult;
+    if (!result) return;
+    const eliminated = Array.isArray(result.eliminated) ? result.eliminated : [];
+    if (!eliminated.length) return;
+    ui.testResult = null;
+    ui.test = createTestSession('points', {
+      goal: result.goal || 3,
+      maxPoints: result.maxPoints || 3,
+      minPoints: result.minPoints || -3,
+      eliminate: false
+    }, eliminated.slice());
+    renderTest();
+  }
+
+  function buildEliminatedLesson(questions) {
+    const seen = {};
+    const cards = [];
+    questions.forEach(function (question) {
+      const key = testQuestionKey(question);
+      if (seen[key]) return;
+      seen[key] = true;
+      cards.push({
+        id: KK.uid('card'),
+        type: 'normal_card',
+        front: question.front,
+        back: question.back
+      });
+    });
+    const sourceDeck = questions.length ? deckById(questions[0].deckId) : null;
+    return {
+      id: KK.uid('deck'),
+      name: t('eliminatedLessonName'),
+      description: t('eliminatedLessonDesc'),
+      langFront: (sourceDeck && sourceDeck.langFront) || 'de',
+      langBack: (sourceDeck && sourceDeck.langBack) || 'en',
+      cards: cards,
+      createdAt: Date.now(),
+      progress: null
+    };
+  }
+
+  async function downloadEliminatedLesson() {
+    const result = ui.testResult;
+    if (!result) return;
+    const eliminated = Array.isArray(result.eliminated) ? result.eliminated : [];
+    if (!eliminated.length) return;
+    const deck = buildEliminatedLesson(eliminated);
+    UI.setButtonLoading(els.downloadLessonBtn, true, t('download'));
+    try {
+      const bytes = await LUB.encryptLub([deck], { password: '' });
+      UI.downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), 'lubi-lektion-eliminierte-' + KK.dateKey(new Date()) + '.lub');
+      UI.toast(t('lessonExported'));
+    } catch (err) {
+      UI.toast(t('exportFailed'), 'error');
+    } finally {
+      UI.setButtonLoading(els.downloadLessonBtn, false);
+    }
+  }
+
+  async function downloadAllLessonsLub() {
+    const decks = (state.decks || []).filter(function (deck) {
+      return deck && Array.isArray(deck.cards) && deck.cards.length > 0;
+    });
+    if (!decks.length) {
+      UI.toast(t('noDecksYet'), 'error');
+      return;
+    }
+    try {
+      const bytes = await LUB.encryptLub(decks, { password: '' });
+      UI.downloadBlob(new Blob([bytes], { type: 'application/octet-stream' }), 'lubi-lektionen-' + KK.dateKey(new Date()) + '.lub');
+      UI.toast(t('allLubExported'));
+    } catch (err) {
+      UI.toast(t('exportFailed'), 'error');
+    }
   }
 
   async function handleTestBack() {
@@ -2511,6 +2642,7 @@
         case 'test-select-all': toggleSelectAllDecks(); break;
         case 'test-new': showTestSetup(); break;
         case 'test-next': nextTestQuestion(); break;
+        case 'download-all-lub': downloadAllLessonsLub(); break;
         case 'editor-back': handleEditorBack(); break;
         case 'add-card': addEditorCard(); break;
         case 'delete-editor-card': deleteEditorCard(actionEl.getAttribute('data-card-id')); break;
@@ -2560,6 +2692,12 @@
     });
     $('#testMaxPointsDown').addEventListener('click', function () { adjustTestMaxPoints(-1); });
     $('#testMaxPointsUp').addEventListener('click', function () { adjustTestMaxPoints(1); });
+    $('#testMinPointsDown').addEventListener('click', function () { adjustTestMinPoints(-1); });
+    $('#testMinPointsUp').addEventListener('click', function () { adjustTestMinPoints(1); });
+    els.testEliminateToggle.addEventListener('change', function () {
+      ui.testSettings.eliminate = !!els.testEliminateToggle.checked;
+      renderTestSetup();
+    });
     $('#testGoalDown').addEventListener('click', function () { adjustTestGoal(-1); });
     $('#testGoalUp').addEventListener('click', function () { adjustTestGoal(1); });
     els.testRevealBtn.addEventListener('click', revealTestAnswer);
@@ -2583,6 +2721,8 @@
       submitTestAnswer('', true);
     });
     els.retryMistakesBtn.addEventListener('click', retryMistakes);
+    els.retryEliminatedBtn.addEventListener('click', retryEliminated);
+    els.downloadLessonBtn.addEventListener('click', downloadEliminatedLesson);
 
     els.editorName.addEventListener('input', function () {
       if (!ui.editor) return;

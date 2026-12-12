@@ -54,11 +54,14 @@ On iOS 26 you can leave **"Open as Web App"** enabled.
    check), **self-check** (like study: reveal, judge yourself, and set how many
    correct answers in a row a card needs, 1–10; always all selected cards, no
    total question count) and **points**
-   (each card collects +1/−1, max points 1–10, cards repeat until they reach it).
+   (each card collects +1/−1, max points 1–10, cards repeat until they reach it;
+   optional eliminate threshold from −1 to −10, then an extra test or `.lub`
+   lesson with the eliminated cards).
    Result with a list of mistakes.
    On a phone: tap **Test** in the bottom bar – all decks are preselected, so you can
    start right away.
 4. **Export** – as `.lub` (encrypted, optionally password protected) or as open `.json`.
+   In the library, **Alle als .lub** downloads all lessons as one `.lub` file.
 
 Tip: on phones and tablets the bottom bar keeps **Library**, **Test** and **AI prompt**
 within reach. The moon/sun button at the top switches between light and dark mode and

@@ -36,7 +36,7 @@
        darf die Handy-Leiste auf dem PC nicht unten auftauchen. */
     @media (min-width: 861px) { .mobile-nav { display: none !important; } }
   </style>
-  <link rel="stylesheet" href="assets/styles.css?v=16">
+  <link rel="stylesheet" href="assets/styles.css?v=17">
 </head>
 <body class="lubi-app">
   <header class="site-header">
@@ -144,6 +144,10 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
               <input type="search" id="deckSearch" data-i18n-placeholder="searchPlaceholder" placeholder="Pakete durchsuchen …" autocomplete="off">
             </label>
+            <button class="btn btn--ghost" type="button" data-lubi-action="download-all-lub">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              <span data-i18n="downloadAllLub">Alle als .lub</span>
+            </button>
             <button class="btn btn--primary" type="button" data-lubi-action="new-deck">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               <span data-i18n="newDeckShort">Neu</span>
@@ -367,6 +371,25 @@
                 </div>
                 <p class="option-card__hint" data-i18n="maxPointsHint">Richtig = +1 Punkt, falsch = −1 Punkt. Die Vokabel kommt wieder, bis sie das Maximum erreicht hat.</p>
               </div>
+              <div class="option-card" id="testEliminateCard" hidden>
+                <label class="switch-row" style="margin-top:0" for="testEliminateToggle">
+                  <span class="option-card__label" data-i18n="eliminateLabel">Eliminieren</span>
+                  <span class="switch">
+                    <input type="checkbox" id="testEliminateToggle">
+                    <span class="switch__track"></span>
+                  </span>
+                </label>
+                <p class="option-card__hint" data-i18n="eliminateHint">Vokabeln mit zu vielen Minuspunkten fliegen aus dem Test.</p>
+              </div>
+              <div class="option-card" id="testMinPointsCard" hidden>
+                <span class="option-card__label" data-i18n="minPointsLabel">Min. Punkte pro Vokabel</span>
+                <div class="stepper">
+                  <button class="stepper__btn" type="button" id="testMinPointsDown" aria-label="Weniger">−</button>
+                  <span class="stepper__value" id="testMinPointsValue">−3</span>
+                  <button class="stepper__btn" type="button" id="testMinPointsUp" aria-label="Mehr">+</button>
+                </div>
+                <p class="option-card__hint" data-i18n="minPointsHint">Erreicht eine Vokabel diesen Wert, wird sie eliminiert. Einstellbar von −1 bis −10.</p>
+              </div>
               <div class="option-card" id="testCountCard">
                 <label class="option-card__label" for="testCount" data-i18n="questionCount">Anzahl Fragen</label>
                 <select class="select" id="testCount" style="margin-top:9px">
@@ -449,8 +472,11 @@
               <span class="eyebrow" data-i18n="testResultEyebrow">Auswertung</span>
               <h1 id="resultTitle"></h1>
               <p id="resultText"></p>
+              <p class="result-eliminated" id="resultEliminated" hidden></p>
               <div class="result-actions">
                 <button class="btn btn--primary" type="button" id="retryMistakesBtn" hidden data-i18n="retryMistakes">Fehler wiederholen</button>
+                <button class="btn btn--primary" type="button" id="retryEliminatedBtn" hidden data-i18n="retryEliminated">Extra-Test mit eliminierten Vokabeln</button>
+                <button class="btn btn--soft" type="button" id="downloadLessonBtn" hidden data-i18n="downloadLesson">Als Lektion (.lub) herunterladen</button>
                 <button class="btn btn--ghost" type="button" data-lubi-action="test-new" data-i18n="newTest">Neuer Test</button>
                 <button class="btn btn--ghost" type="button" data-lubi-action="go-library" data-i18n="toLibrary">Zur Bibliothek</button>
               </div>
@@ -704,14 +730,14 @@
     <button class="install-banner__close" type="button" id="installBannerClose" aria-label="Hinweis schließen">×</button>
   </aside>
 
-  <script src="assets/core.js?v=16"></script>
-  <script src="assets/lub.js?v=16"></script>
-  <script src="assets/ui.js?v=16"></script>
-  <script src="assets/languages.js?v=16"></script>
-  <script src="assets/languages-it.js?v=16"></script>
-  <script src="assets/languages-tr.js?v=16"></script>
-  <script src="assets/mobile.js?v=16"></script>
-  <script src="assets/zip.js?v=16"></script>
-  <script src="assets/app.js?v=16"></script>
+  <script src="assets/core.js?v=17"></script>
+  <script src="assets/lub.js?v=17"></script>
+  <script src="assets/ui.js?v=17"></script>
+  <script src="assets/languages.js?v=17"></script>
+  <script src="assets/languages-it.js?v=17"></script>
+  <script src="assets/languages-tr.js?v=17"></script>
+  <script src="assets/mobile.js?v=17"></script>
+  <script src="assets/zip.js?v=17"></script>
+  <script src="assets/app.js?v=17"></script>
 </body>
 </html>
