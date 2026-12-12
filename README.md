@@ -1,7 +1,8 @@
 # LUBI's Flashcards
 
 A small, offline-capable flashcard app: your questions in, your answers learned.
-No account, no tracking, no server – everything stays on your device.
+No account is required, no tracking, and everything works locally on your device.
+Optionally connect a free Supabase project to sync your lessons across devices.
 
 This folder contains the **website version** (works on GitHub Pages, on phones and tablets).
 The Windows program with the installer lives in the `programm` folder of the project.
@@ -16,6 +17,7 @@ editor.html     the .lub editor
 manifest.json   app manifest (home screen icon, name, fullscreen)
 sw.js           service worker (offline cache)
 assets/         CSS, JavaScript, translations, icons
+SUPABASE-EINRICHTEN.md   optional cloud-sync setup guide
 .nojekyll       tells GitHub Pages to serve the files as they are
 ```
 
@@ -62,6 +64,10 @@ On iOS 26 you can leave **"Open as Web App"** enabled.
    start right away.
 4. **Export** – as `.lub` (encrypted, optionally password protected) or as open `.json`.
    In the library, **Alle als .lub** downloads all lessons as one `.lub` file.
+5. **Account (optional)** – sync lessons across devices. Open **Account** at the top
+   right and sign in with **Google**, **Discord**, or **e-mail + password**. Local and
+   cloud lessons are merged on sign-in. Without an account, everything stays local and
+   offline as before. Own Supabase project? Guide: `SUPABASE-EINRICHTEN.md`.
 
 Tip: on phones and tablets the bottom bar keeps **Library**, **Test** and **AI prompt**
 within reach. The moon/sun button at the top switches between light and dark mode and
@@ -78,12 +84,14 @@ in the **Language** field at the top right.
 ## Good to know
 
 - Cards are stored in the **browser storage of the device**, not on a server.
-  Clearing the browser data deletes them.
+  Clearing the browser data deletes them. If cloud sync is enabled, they are also
+  stored in your own Supabase project and come back after signing in.
 - Export important decks as **`.lub`** – that file is your backup and can be imported
   on any other device or in the Windows program.
 - Website, installed program and home-screen app each have their **own storage**.
+  With an account they can share the same cloud lessons.
   To move decks between them, export as `.lub` and import on the other side.
-- No internet is needed after the first visit.
+- No internet is needed after the first visit (cloud sync needs internet only while syncing).
 
 ## Licence
 

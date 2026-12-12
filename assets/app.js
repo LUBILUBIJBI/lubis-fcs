@@ -4,6 +4,7 @@
 
   const KK = window.KK;
   const UI = window.UI;
+  const CLOUD = window.LUBI_CLOUD;
   const STORAGE_KEY = 'lubi.flashcards.v1';
   // Sicherheitskopie: bleibt erhalten, falls der Haupt-Eintrag einmal
   // beschaedigt ist. Wird nur geschrieben, wenn das Speichern geklappt hat.
@@ -92,6 +93,7 @@
       locale: KK.detectUiLocale(),
       localeChoice: 'auto',
       decks: [],
+      deletedDecks: {},
       activity: { byDate: {}, lastDate: '', streak: 0 },
       settings: {}
     };
@@ -105,6 +107,7 @@
     const merged = Object.assign(defaultState(), parsed);
     merged.activity = Object.assign({ byDate: {}, lastDate: '', streak: 0 }, parsed.activity || {});
     merged.decks = Array.isArray(parsed.decks) ? parsed.decks : [];
+    merged.deletedDecks = parsed.deletedDecks && typeof parsed.deletedDecks === 'object' ? parsed.deletedDecks : {};
     merged.localeChoice = parsed.localeChoice === 'auto' ? 'auto' : (KK.normalizeUiLocale(parsed.localeChoice) || '');
     merged.locale = merged.localeChoice === 'auto'
       ? KK.detectUiLocale()
@@ -122,9 +125,7 @@
       return defaultState();
     }
     if (!raw) {
-      const fresh = defaultState();
-      fresh.decks = [createDemoDeck()];
-      return fresh;
+      return defaultState();
     }
     try {
       return parseStoredState(raw);
@@ -152,7 +153,7 @@
     } catch (_) {}
   }
 
-  function saveState() {
+  function saveState(options) {
     let text;
     try {
       text = JSON.stringify(state);
@@ -171,6 +172,7 @@
     // Sicherheitskopie (Fehler hier sind unkritisch)
     try { localStorage.setItem(BACKUP_KEY, text); } catch (_) {}
     scheduleBackup();
+    if (!options || !options.skipCloud) scheduleCloudPush();
     return true;
   }
 
@@ -360,19 +362,6 @@
     renderBackupBar();
   }
 
-  function createDemoDeck() {
-    return {
-      id: KK.uid('deck'),
-      name: 'Alltag & Gefühle',
-      description: 'Ein kleines Beispielpaket zum Ausprobieren.',
-      createdAt: Date.now(),
-      progress: null,
-      cards: DEMO_CARDS.map(function (pair) {
-        return { id: KK.uid('card'), type: 'normal_card', front: pair[0], back: pair[1] };
-      })
-    };
-  }
-
   function blankCard() {
     return { id: KK.uid('card'), type: 'normal_card', front: '', back: '' };
   }
@@ -383,6 +372,15 @@
 
   function deckById(id) {
     return state.decks.find(function (deck) { return deck.id === id; }) || null;
+  }
+
+  function deckUpdatedAt(deck) {
+    return Number(deck && (deck.updatedAt || deck.createdAt)) || 0;
+  }
+
+  function markDeckDeleted(id) {
+    if (!id) return;
+    state.deletedDecks[id] = Date.now();
   }
 
   function cardCount(deck) {
@@ -428,12 +426,27 @@
     return candidate;
   }
 
+  function normalizeDeckTimestamps() {
+    const now = Date.now();
+    (state.decks || []).forEach(function (deck) {
+      if (!deck || !deck.id) return;
+      if (!deck.createdAt) deck.createdAt = now;
+      if (!deck.updatedAt) deck.updatedAt = Number(deck.createdAt) || now;
+    });
+    Object.keys(state.deletedDecks || {}).forEach(function (id) {
+      const value = Number(state.deletedDecks[id]);
+      if (!value) delete state.deletedDecks[id];
+    });
+  }
+
   function makeDeckFromImport(raw) {
+    const now = Date.now();
     return {
       id: KK.uid('deck'),
       name: uniqueDeckName(raw.name),
       description: raw.description || '',
-      createdAt: Date.now(),
+      createdAt: now,
+      updatedAt: now,
       progress: null,
       cards: (raw.cards || []).map(function (card) {
         return {
@@ -466,6 +479,10 @@
     renderInstallBanner();
     renderBackupBar();
     updateThemeButton();
+    updateAccountButton();
+    if (document.getElementById('cloudModal') && document.getElementById('cloudModal').classList.contains('is-open')) {
+      renderCloudModal();
+    }
   }
 
   function updateLanguageSelect() {
@@ -702,6 +719,31 @@
       exportPassword: $('#exportPassword'),
       exportPasswordWrap: $('#exportPasswordWrap'),
       downloadExportBtn: $('#downloadExportBtn'),
+      accountBtn: $('#accountBtn'),
+      accountDot: $('#accountDot'),
+      cloudSetupPane: $('#cloudSetupPane'),
+      cloudAuthPane: $('#cloudAuthPane'),
+      cloudAccountPane: $('#cloudAccountPane'),
+      cloudSetupSql: $('#cloudSetupSql'),
+      cloudUrlInput: $('#cloudUrlInput'),
+      cloudKeyInput: $('#cloudKeyInput'),
+      cloudSetupError: $('#cloudSetupError'),
+      cloudSaveConfigBtn: $('#cloudSaveConfigBtn'),
+      cloudCopySqlBtn: $('#cloudCopySqlBtn'),
+      cloudEmailInput: $('#cloudEmailInput'),
+      cloudPasswordInput: $('#cloudPasswordInput'),
+      cloudPasswordHint: $('#cloudPasswordHint'),
+      cloudAuthError: $('#cloudAuthError'),
+      cloudAuthSubmit: $('#cloudAuthSubmit'),
+      cloudAuthForm: $('#cloudAuthForm'),
+      cloudOAuth: $('#cloudOAuth'),
+      cloudAccountEmail: $('#cloudAccountEmail'),
+      cloudAvatar: $('#cloudAvatar'),
+      cloudStatus: $('#cloudStatus'),
+      cloudSyncBtn: $('#cloudSyncBtn'),
+      cloudSignOutBtn: $('#cloudSignOutBtn'),
+      cloudChangeConfigBtn: $('#cloudChangeConfigBtn'),
+      cloudChangeConfigBtn2: $('#cloudChangeConfigBtn2'),
       installBanner: $('#installBanner'),
       installBannerTitle: $('#installBannerTitle'),
       installBannerText: $('#installBannerText'),
@@ -732,8 +774,14 @@
       editor: null,
       importData: { decks: [], files: [], rejected: [], locked: [], error: '' },
       exportDeckId: null,
+      cloudTab: 'login',
+      cloudBusy: false,
+      cloudStatus: '',
+      cloudError: '',
+      cloudSetupOpen: false,
       promptLang: state.locale === 'en' ? 'en' : 'de'
     };
+    normalizeDeckTimestamps();
     cacheElements();
     bindEvents();
     applyTranslations();
@@ -762,6 +810,17 @@
       UI.toast(t('storageRestored'), 'info');
     }
     loadBackupDir();
+    updateAccountButton();
+    if (CLOUD && CLOUD.consumeOAuthError) {
+      const oauthError = CLOUD.consumeOAuthError();
+      if (oauthError) UI.toast(t('accountOAuthError'), 'info');
+    }
+    window.addEventListener('online', function () {
+      if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession()) syncCloud('full', true);
+    });
+    if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession()) {
+      window.setTimeout(function () { syncCloud('full', true); }, 1200);
+    }
   }
 
   function showView(name) {
@@ -907,6 +966,7 @@
       danger: true
     });
     if (!ok) return;
+    markDeckDeleted(id);
     state.decks = state.decks.filter(function (item) { return item.id !== id; });
     if (ui.studyDeckId === id) resetStudy();
     saveState();
@@ -2340,6 +2400,539 @@
   }
 
   /* ======================================================================
+     Konto & Cloud-Sync (Supabase)
+     ====================================================================== */
+  const CLOUD_PUSH_DELAY = 6000;
+  let cloudPushTimer = null;
+  let cloudSyncing = false;
+  let cloudProvidersLoaded = false;
+  let cloudPushed = {};
+
+  function scheduleCloudPush() {
+    if (!CLOUD || !CLOUD.isConfigured() || !CLOUD.hasSession()) return;
+    if (cloudPushTimer) clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(function () {
+      cloudPushTimer = null;
+      syncCloud('push', true);
+    }, CLOUD_PUSH_DELAY);
+  }
+
+  function cloudErrorText(err) {
+    const code = CLOUD && CLOUD.errorCode ? CLOUD.errorCode(err) : 'AUTH_FAILED';
+    const keys = {
+      INVALID_CREDENTIALS: 'accountWrongCredentials',
+      EMAIL_NOT_CONFIRMED: 'accountEmailNotConfirmed',
+      ALREADY_REGISTERED: 'accountAlreadyRegistered',
+      PASSWORD_SHORT: 'accountPasswordShort',
+      INVALID_EMAIL: 'accountInvalidEmail',
+      RATE_LIMIT: 'accountRateLimit',
+      NETWORK: 'accountNetworkError',
+      NOT_CONFIGURED: 'accountNeedsConfig',
+      CONFIG_INVALID: 'accountConfigInvalid',
+      SESSION_REQUIRED: 'accountSessionExpired',
+      SESSION_EXPIRED: 'accountSessionExpired'
+    };
+    if (keys[code]) return t(keys[code]);
+    const raw = CLOUD && CLOUD.errorMessage ? CLOUD.errorMessage(err) : '';
+    return raw ? t('accountError') + ' ' + raw : t('accountError');
+  }
+
+  function updateAccountButton() {
+    if (!els.accountBtn || !CLOUD) return;
+    const user = CLOUD.getUser();
+    const signedIn = !!user;
+    els.accountBtn.classList.toggle('is-connected', signedIn);
+    if (els.accountDot) els.accountDot.hidden = !signedIn;
+    const email = user && user.email ? user.email : '';
+    const label = signedIn ? t('accountSignedInAs', { email: email }) : t('account');
+    els.accountBtn.setAttribute('aria-label', label);
+    els.accountBtn.setAttribute('title', label);
+  }
+
+  function cloudLastSyncText() {
+    const timestamp = CLOUD && CLOUD.getLastSync ? CLOUD.getLastSync() : 0;
+    if (!timestamp) return t('accountNeverSynced');
+    let formatted = '';
+    try {
+      formatted = new Date(timestamp).toLocaleString(KK.bcp47(state.locale));
+    } catch (_) {
+      formatted = new Date(timestamp).toLocaleString();
+    }
+    return t('accountLastSync', { time: formatted });
+  }
+
+  function openCloudModal() {
+    ui.cloudTab = 'login';
+    ui.cloudError = '';
+    ui.cloudStatus = '';
+    ui.cloudSetupOpen = !CLOUD.isConfigured();
+    renderCloudModal();
+    UI.openModal('cloudModal');
+    if (CLOUD && CLOUD.loadProviders && !cloudProvidersLoaded) {
+      CLOUD.loadProviders().then(function () {
+        cloudProvidersLoaded = true;
+        const modal = document.getElementById('cloudModal');
+        if (modal && modal.classList.contains('is-open')) renderCloudModal();
+      });
+    }
+  }
+
+  function setCloudTab(tab) {
+    ui.cloudTab = tab === 'register' ? 'register' : 'login';
+    ui.cloudError = '';
+    renderCloudModal();
+  }
+
+  function renderCloudModal() {
+    if (!els.cloudSetupPane) return;
+    const configured = !!(CLOUD && CLOUD.isConfigured());
+    const fixed = !!(CLOUD && CLOUD.hasShippedConfig && CLOUD.hasShippedConfig());
+    const user = configured && CLOUD ? CLOUD.getUser() : null;
+    const showSetup = !fixed && (!configured || ui.cloudSetupOpen);
+    els.cloudSetupPane.hidden = !showSetup;
+    els.cloudAuthPane.hidden = showSetup || !!user;
+    els.cloudAccountPane.hidden = showSetup || !user;
+    if (els.cloudChangeConfigBtn) els.cloudChangeConfigBtn.hidden = fixed;
+    if (els.cloudChangeConfigBtn2) els.cloudChangeConfigBtn2.hidden = fixed;
+
+    if (showSetup) {
+      const cfg = CLOUD && CLOUD.getConfig ? CLOUD.getConfig() : { url: '', anonKey: '' };
+      if (document.activeElement !== els.cloudUrlInput) els.cloudUrlInput.value = cfg.url || '';
+      if (document.activeElement !== els.cloudKeyInput) els.cloudKeyInput.value = cfg.anonKey || '';
+      if (els.cloudSetupSql) els.cloudSetupSql.textContent = CLOUD ? CLOUD.setupSql : '';
+      if (els.cloudSetupError) {
+        els.cloudSetupError.hidden = !ui.cloudError;
+        els.cloudSetupError.textContent = ui.cloudError || '';
+      }
+      if (els.cloudSaveConfigBtn) {
+        els.cloudSaveConfigBtn.disabled = ui.cloudBusy;
+        els.cloudSaveConfigBtn.textContent = ui.cloudBusy ? t('accountPleaseWait') : t('accountSaveConfig');
+      }
+      return;
+    }
+
+    if (!user) {
+      if (els.cloudOAuth) {
+        const providers = CLOUD && CLOUD.getEnabledProviders ? CLOUD.getEnabledProviders() : [];
+        els.cloudOAuth.hidden = !providers.length;
+        $$('[data-oauth-provider]', els.cloudOAuth).forEach(function (button) {
+          button.hidden = providers.indexOf(button.getAttribute('data-oauth-provider')) === -1;
+        });
+      }
+      $$('[data-cloud-tab]').forEach(function (button) {
+        button.classList.toggle('is-active', button.getAttribute('data-cloud-tab') === ui.cloudTab);
+      });
+      if (els.cloudPasswordHint) els.cloudPasswordHint.hidden = ui.cloudTab !== 'register';
+      if (els.cloudAuthSubmit) {
+        els.cloudAuthSubmit.disabled = ui.cloudBusy;
+        els.cloudAuthSubmit.textContent = ui.cloudBusy
+          ? t('accountPleaseWait')
+          : t(ui.cloudTab === 'register' ? 'accountRegisterBtn' : 'accountLoginBtn');
+      }
+      if (els.cloudAuthError) {
+        els.cloudAuthError.hidden = !ui.cloudError && !ui.cloudStatus;
+        els.cloudAuthError.textContent = ui.cloudError || ui.cloudStatus || '';
+        els.cloudAuthError.classList.toggle('is-success', !ui.cloudError && !!ui.cloudStatus);
+      }
+      return;
+    }
+
+    if (els.cloudAccountEmail) els.cloudAccountEmail.textContent = user.email || '';
+    if (els.cloudAvatar) {
+      const letter = String(user.email || 'L').trim().charAt(0).toUpperCase() || 'L';
+      els.cloudAvatar.textContent = letter;
+    }
+    if (els.cloudStatus) {
+      els.cloudStatus.textContent = ui.cloudBusy
+        ? t('accountSyncing')
+        : (ui.cloudStatus || ui.cloudError || cloudLastSyncText());
+      els.cloudStatus.classList.toggle('is-error', !!ui.cloudError);
+    }
+    if (els.cloudSyncBtn) {
+      els.cloudSyncBtn.disabled = ui.cloudBusy;
+      els.cloudSyncBtn.textContent = ui.cloudBusy ? t('accountSyncing') : t('accountSyncNow');
+    }
+    if (els.cloudSignOutBtn) els.cloudSignOutBtn.disabled = ui.cloudBusy;
+  }
+
+  async function handleCloudAuth(event) {
+    if (event) event.preventDefault();
+    if (!CLOUD || ui.cloudBusy) return;
+    const email = els.cloudEmailInput.value.trim();
+    const password = els.cloudPasswordInput.value;
+    if (!email || !password) {
+      ui.cloudError = t('accountMissingFields');
+      ui.cloudStatus = '';
+      renderCloudModal();
+      return;
+    }
+    if (ui.cloudTab === 'register' && password.length < 6) {
+      ui.cloudError = t('accountPasswordShort');
+      ui.cloudStatus = '';
+      renderCloudModal();
+      return;
+    }
+    ui.cloudBusy = true;
+    ui.cloudError = '';
+    ui.cloudStatus = '';
+    renderCloudModal();
+    try {
+      const result = ui.cloudTab === 'register'
+        ? await CLOUD.signUp(email, password)
+        : await CLOUD.signIn(email, password);
+      cloudPushed = {};
+      if (result && result.needsConfirmation) {
+        ui.cloudTab = 'login';
+        ui.cloudStatus = t('accountConfirmEmail');
+        return;
+      }
+      els.cloudPasswordInput.value = '';
+      ui.cloudStatus = t('accountLoginSuccess');
+      updateAccountButton();
+      renderCloudModal();
+      await syncCloud('full', true);
+    } catch (err) {
+      ui.cloudError = cloudErrorText(err);
+      ui.cloudStatus = '';
+    } finally {
+      ui.cloudBusy = false;
+      updateAccountButton();
+      renderCloudModal();
+    }
+  }
+
+  async function saveCloudConfig() {
+    if (!CLOUD || ui.cloudBusy) return;
+    const url = els.cloudUrlInput.value.trim();
+    const anonKey = els.cloudKeyInput.value.trim();
+    if (!url || !anonKey) {
+      ui.cloudError = t('accountConfigInvalid');
+      renderCloudModal();
+      return;
+    }
+    ui.cloudBusy = true;
+    ui.cloudError = '';
+    renderCloudModal();
+    try {
+      CLOUD.saveConfig({ url: url, anonKey: anonKey });
+      cloudPushed = {};
+      ui.cloudSetupOpen = false;
+      ui.cloudStatus = t('accountConfigSaved');
+      updateAccountButton();
+    } catch (err) {
+      ui.cloudError = cloudErrorText(err);
+    } finally {
+      ui.cloudBusy = false;
+      renderCloudModal();
+    }
+  }
+
+  async function handleCloudSignOut() {
+    if (!CLOUD || ui.cloudBusy) return;
+    ui.cloudBusy = true;
+    ui.cloudError = '';
+    renderCloudModal();
+    try {
+      await CLOUD.signOut();
+      cloudPushed = {};
+      ui.cloudTab = 'login';
+      ui.cloudStatus = t('accountSignedOut');
+    } catch (err) {
+      ui.cloudError = cloudErrorText(err);
+    } finally {
+      ui.cloudBusy = false;
+      updateAccountButton();
+      renderCloudModal();
+      UI.toast(t('accountSignedOut'), 'info');
+    }
+  }
+
+  function showCloudConfig() {
+    ui.cloudSetupOpen = true;
+    ui.cloudError = '';
+    renderCloudModal();
+  }
+
+  function copyCloudSql() {
+    if (!CLOUD) return;
+    UI.copyText(CLOUD.setupSql).then(function (ok) {
+      UI.toast(ok ? t('copied') : t('copyFailed'), ok ? 'success' : 'info');
+    }).catch(function () {
+      UI.toast(t('copyFailed'), 'info');
+    });
+  }
+
+  function bindCloudEvents() {
+    $$('[data-cloud-tab]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        setCloudTab(button.getAttribute('data-cloud-tab'));
+      });
+    });
+    if (els.cloudAuthForm) els.cloudAuthForm.addEventListener('submit', handleCloudAuth);
+    $$('[data-oauth-provider]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        if (!CLOUD || !CLOUD.startOAuth) return;
+        try {
+          ui.cloudError = '';
+          CLOUD.startOAuth(button.getAttribute('data-oauth-provider'));
+        } catch (err) {
+          ui.cloudError = t(err && err.code === 'NOT_CONFIGURED' ? 'accountNeedsConfig' : 'accountError');
+          renderCloudModal();
+        }
+      });
+    });
+    if (els.cloudSaveConfigBtn) els.cloudSaveConfigBtn.addEventListener('click', saveCloudConfig);
+    if (els.cloudCopySqlBtn) els.cloudCopySqlBtn.addEventListener('click', copyCloudSql);
+    if (els.cloudSyncBtn) els.cloudSyncBtn.addEventListener('click', function () { syncCloud('full', false); });
+    if (els.cloudSignOutBtn) els.cloudSignOutBtn.addEventListener('click', handleCloudSignOut);
+    if (els.cloudChangeConfigBtn) els.cloudChangeConfigBtn.addEventListener('click', showCloudConfig);
+    if (els.cloudChangeConfigBtn2) els.cloudChangeConfigBtn2.addEventListener('click', showCloudConfig);
+    if (CLOUD && CLOUD.onChange) {
+      CLOUD.onChange(function () {
+        updateAccountButton();
+        if (document.getElementById('cloudModal') && document.getElementById('cloudModal').classList.contains('is-open')) {
+          renderCloudModal();
+        }
+      });
+    }
+  }
+
+  function cloudRowTimestamp(row) {
+    const rowTs = Date.parse(row && row.updated_at) || 0;
+    const payload = (row && row.payload) || {};
+    const deck = payload.deck || payload;
+    const payloadTs = Number(payload.deletedAt || payload.updatedAt || (deck && deck.updatedAt)) || 0;
+    return Math.max(rowTs, payloadTs);
+  }
+
+  function normalizeCloudDeck(row, fallbackTimestamp) {
+    const payload = (row && row.payload) || {};
+    const raw = payload.deck || payload;
+    if (!raw || typeof raw !== 'object' || !raw.id) return null;
+    const cards = Array.isArray(raw.cards) ? raw.cards : [];
+    if (!cards.length) return null;
+    const deck = clone(raw);
+    deck.name = String(deck.name || 'Lektion');
+    deck.description = String(deck.description || '');
+    deck.createdAt = Number(deck.createdAt) || fallbackTimestamp || Date.now();
+    deck.updatedAt = Number(deck.updatedAt) || fallbackTimestamp || Date.now();
+    deck.progress = null;
+    deck.cards = cards.map(function (card) {
+      return {
+        id: card.id || KK.uid('card'),
+        type: card.type || 'normal_card',
+        front: String(card.front != null ? card.front : (card.question || '')).trim(),
+        back: String(card.back != null ? card.back : (card.answer || '')).trim()
+      };
+    }).filter(function (card) {
+      return card.front && card.back;
+    });
+    return deck.cards.length ? deck : null;
+  }
+
+  function cloudLiveRow(deck, userId) {
+    const timestamp = deckUpdatedAt(deck) || Date.now();
+    return {
+      user_id: userId,
+      deck_id: deck.id,
+      payload: { deck: deck },
+      updated_at: new Date(timestamp).toISOString(),
+      deleted: false
+    };
+  }
+
+  function cloudTombRow(id, timestamp, userId) {
+    return {
+      user_id: userId,
+      deck_id: id,
+      payload: { deleted: true, deletedAt: timestamp },
+      updated_at: new Date(timestamp || Date.now()).toISOString(),
+      deleted: true
+    };
+  }
+
+  function mergeCloudRows(rows, userId) {
+    const remoteById = {};
+    (rows || []).forEach(function (row) {
+      if (row && row.deck_id) remoteById[row.deck_id] = row;
+    });
+    const push = {};
+    const localById = {};
+    state.decks.forEach(function (deck) { localById[deck.id] = deck; });
+    let changed = false;
+
+    function queueLive(deck) {
+      push['deck:' + deck.id] = cloudLiveRow(deck, userId);
+    }
+    function queueTomb(id, timestamp) {
+      push['tomb:' + id] = cloudTombRow(id, timestamp, userId);
+    }
+
+    Object.keys(remoteById).forEach(function (id) {
+      const row = remoteById[id];
+      const remoteTs = cloudRowTimestamp(row);
+      const local = localById[id];
+
+      if (row.deleted) {
+        const existingTomb = Number(state.deletedDecks[id] || 0);
+        const tombTs = Math.max(existingTomb, remoteTs);
+        if (tombTs) state.deletedDecks[id] = tombTs;
+        if (local) {
+          if (deckUpdatedAt(local) > remoteTs) {
+            delete state.deletedDecks[id];
+            queueLive(local);
+          } else {
+            state.decks = state.decks.filter(function (deck) { return deck.id !== id; });
+            delete localById[id];
+            changed = true;
+          }
+        }
+        if (Number(state.deletedDecks[id] || 0) > remoteTs) {
+          queueTomb(id, state.deletedDecks[id]);
+        }
+        return;
+      }
+
+      const remoteDeck = normalizeCloudDeck(row, remoteTs);
+      if (!remoteDeck) return;
+
+      if (!local) {
+        const tomb = Number(state.deletedDecks[id] || 0);
+        if (tomb && tomb >= remoteTs) {
+          queueTomb(id, tomb);
+        } else {
+          state.decks.push(remoteDeck);
+          localById[id] = remoteDeck;
+          delete state.deletedDecks[id];
+          changed = true;
+        }
+        return;
+      }
+
+      const localTs = deckUpdatedAt(local);
+      const tomb = Number(state.deletedDecks[id] || 0);
+      if (tomb && tomb >= remoteTs && tomb >= localTs) {
+        state.decks = state.decks.filter(function (deck) { return deck.id !== id; });
+        delete localById[id];
+        changed = true;
+        queueTomb(id, tomb);
+      } else if (remoteTs > localTs) {
+        const index = state.decks.findIndex(function (deck) { return deck.id === id; });
+        if (index !== -1) state.decks[index] = remoteDeck;
+        localById[id] = remoteDeck;
+        delete state.deletedDecks[id];
+        changed = true;
+      } else if (localTs > remoteTs) {
+        queueLive(local);
+      }
+    });
+
+    state.decks.slice().forEach(function (deck) {
+      if (remoteById[deck.id]) return;
+      const tomb = Number(state.deletedDecks[deck.id] || 0);
+      if (tomb && tomb >= deckUpdatedAt(deck)) {
+        state.decks = state.decks.filter(function (item) { return item.id !== deck.id; });
+        changed = true;
+      } else {
+        queueLive(deck);
+      }
+    });
+
+    Object.keys(state.deletedDecks).forEach(function (id) {
+      if (remoteById[id] || localById[id]) return;
+      queueTomb(id, state.deletedDecks[id]);
+    });
+
+    return { push: Object.keys(push).map(function (key) { return push[key]; }), changed: changed };
+  }
+
+  function collectPushRows(userId) {
+    const push = {};
+    state.decks.forEach(function (deck) {
+      const timestamp = deckUpdatedAt(deck);
+      if (!cloudPushed[deck.id] || timestamp > cloudPushed[deck.id]) {
+        push['deck:' + deck.id] = cloudLiveRow(deck, userId);
+      }
+    });
+    Object.keys(state.deletedDecks).forEach(function (id) {
+      const timestamp = Number(state.deletedDecks[id]) || 0;
+      if (timestamp && timestamp > (cloudPushed['tomb:' + id] || 0)) {
+        push['tomb:' + id] = cloudTombRow(id, timestamp, userId);
+      }
+    });
+    return { push: Object.keys(push).map(function (key) { return push[key]; }), changed: false };
+  }
+
+  function refreshAfterCloudChange() {
+    if (ui.studyDeckId && !deckById(ui.studyDeckId)) {
+      resetStudy();
+      if (ui.view === 'study') showView('library');
+    }
+    if (ui.editor && !ui.editor.dirty && !deckById(ui.editor.originalId)) {
+      ui.editor = null;
+      if (ui.view === 'editor') showView('library');
+    }
+    if (ui.view === 'library') renderLibrary();
+  }
+
+  async function syncCloud(mode, silent) {
+    if (!CLOUD || !CLOUD.isConfigured()) {
+      if (!silent) UI.toast(t('accountNeedsConfig'), 'info');
+      return null;
+    }
+    if (!CLOUD.hasSession()) {
+      if (!silent) UI.toast(t('accountSignInFirst'), 'info');
+      return null;
+    }
+    if (cloudSyncing) return null;
+    if (mode === 'full' && ui.editor && ui.editor.dirty) {
+      if (!silent) UI.toast(t('accountSaveFirst'), 'info');
+      return null;
+    }
+
+    cloudSyncing = true;
+    ui.cloudError = '';
+    if (document.getElementById('cloudModal') && document.getElementById('cloudModal').classList.contains('is-open')) {
+      renderCloudModal();
+    }
+
+    try {
+      let user = CLOUD.getUser();
+      if (!user || !user.id) user = await CLOUD.fetchUser();
+      if (!user || !user.id) {
+        const sessionError = new Error('SESSION_REQUIRED');
+        sessionError.code = 'SESSION_REQUIRED';
+        throw sessionError;
+      }
+      const rows = mode === 'full' ? await CLOUD.fetchLessons() : [];
+      const result = mode === 'full' ? mergeCloudRows(rows, user.id) : collectPushRows(user.id);
+      if (result.changed) saveState({ skipCloud: true });
+      if (result.push.length) await CLOUD.upsertLessons(result.push);
+
+      state.decks.forEach(function (deck) { cloudPushed[deck.id] = deckUpdatedAt(deck); });
+      Object.keys(state.deletedDecks).forEach(function (id) {
+        cloudPushed['tomb:' + id] = Number(state.deletedDecks[id]) || 0;
+      });
+      CLOUD.setLastSync(Date.now());
+      ui.cloudStatus = t(state.decks.length === 1 ? 'accountSyncDoneOne' : 'accountSyncDone', { count: state.decks.length });
+      if (result.changed) refreshAfterCloudChange();
+      if (!silent) UI.toast(ui.cloudStatus, 'success');
+      return { pushed: result.push.length, changed: result.changed, total: state.decks.length };
+    } catch (err) {
+      ui.cloudError = cloudErrorText(err);
+      ui.cloudStatus = '';
+      if (!silent) UI.toast(ui.cloudError, 'error');
+      return null;
+    } finally {
+      cloudSyncing = false;
+      updateAccountButton();
+      if (document.getElementById('cloudModal') && document.getElementById('cloudModal').classList.contains('is-open')) {
+        renderCloudModal();
+      }
+    }
+  }
+
+  /* ======================================================================
      Paket-Editor
      ====================================================================== */
   function openNewDeck() {
@@ -2491,15 +3084,18 @@
     }
 
     let savedDeck;
+    const now = Date.now();
     if (ui.editor.isNew) {
       savedDeck = {
         id: draft.id || KK.uid('deck'),
         name: name,
         description: String(draft.description || '').trim(),
-        createdAt: Date.now(),
+        createdAt: now,
+        updatedAt: now,
         progress: null,
         cards: cleaned
       };
+      delete state.deletedDecks[savedDeck.id];
       state.decks.push(savedDeck);
       ui.editor.isNew = false;
       ui.editor.originalId = savedDeck.id;
@@ -2514,6 +3110,8 @@
       savedDeck.description = String(draft.description || '').trim();
       savedDeck.cards = cleaned;
       savedDeck.progress = null;
+      savedDeck.updatedAt = now;
+      delete state.deletedDecks[savedDeck.id];
     }
     ui.editor.draft = clone(savedDeck);
     ui.editor.dirty = false;
@@ -2539,6 +3137,7 @@
       danger: true
     });
     if (!ok) return;
+    markDeckDeleted(deck.id);
     state.decks = state.decks.filter(function (item) { return item.id !== deck.id; });
     saveState();
     ui.editor = null;
@@ -2628,6 +3227,7 @@
         case 'set-lang': setLocale($('#uiLangSelect') ? $('#uiLangSelect').value : state.locale); break;
         case 'open-ai': openAiModal(); break;
         case 'open-import': openImportModal(); break;
+        case 'open-account': openCloudModal(); break;
         case 'new-deck': openNewDeck(); break;
         case 'edit-deck': openDeckEditor(id); break;
         case 'study-deck': openStudy(id); break;
@@ -2739,6 +3339,7 @@
     bindImportEvents();
     bindAiEvents();
     bindExportEvents();
+    bindCloudEvents();
     bindStudyGestures();
     setupInstall();
 
@@ -2890,16 +3491,6 @@
   try { if (window.UI && UI.init) UI.init(); } catch (err) { }
 
   const DECK_COLORS = ['#c2551d', '#e08a2e', '#b8442b', '#d9a23a', '#8f5a2b', '#a33c2e'];
-  const DEMO_CARDS = [
-    ['die Neugier', 'curiosity'],
-    ['zuversichtlich', 'confident'],
-    ['der Augenblick', 'the moment'],
-    ['sich erinnern', 'to remember'],
-    ['die Herausforderung', 'the challenge'],
-    ['neugierig', 'curious'],
-    ['gelassen', 'calm'],
-    ['der Fortschritt', 'progress']
-  ];
 
 
 

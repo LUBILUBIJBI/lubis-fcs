@@ -2776,3 +2776,140 @@ html, body, .lubi-app .deck-card, .lubi-app .stat-card, .lubi-app .panel,
   html, body, .lubi-app .deck-card, .lubi-app .stat-card, .lubi-app .panel,
   .lubi-app .flashcard, .lubi-app .site-footer { transition: none; }
 }
+
+/* ==========================================================================
+   Konto / Cloud
+   ========================================================================== */
+.lubi-app .account-btn { position: relative; }
+.lubi-app .account-btn.is-connected { color: var(--green-dark); }
+.account-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2f9e5b;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+html[data-theme="dark"] .account-dot { box-shadow: 0 0 0 2px var(--surface-2); }
+
+.cloud-steps { display: grid; gap: 10px; margin-top: 16px; }
+.cloud-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.cloud-step b {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--lime-soft);
+  color: var(--green-dark);
+  font-size: 13px;
+}
+.cloud-step strong { display: block; font-size: 14px; }
+.cloud-step span { display: block; color: var(--muted); font-size: 13px; }
+
+.cloud-sql-wrap {
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.cloud-sql {
+  margin: 10px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: #1a130f;
+  color: #ffe9d6;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+  -webkit-overflow-scrolling: touch;
+}
+.cloud-error {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+}
+.cloud-error.is-success {
+  background: var(--lime-soft);
+  color: var(--green-dark);
+}
+.cloud-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface-2);
+}
+.cloud-account__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--lime);
+  color: #26170f;
+  font-size: 18px;
+  font-weight: 700;
+}
+.cloud-account__body { min-width: 0; }
+.cloud-account__body strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.cloud-account__body span { display: block; color: var(--muted); font-size: 12.5px; }
+.cloud-status { margin-top: 12px; color: var(--muted); font-size: 13px; }
+.cloud-status.is-error { color: var(--danger); font-weight: 600; }
+.cloud-link {
+  display: inline-flex;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--green-dark);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cloud-link:hover { color: var(--green); }
+
+.cloud-oauth { display: grid; gap: 8px; margin-top: 14px; }
+.cloud-oauth__btn { width: 100%; justify-content: center; }
+.cloud-oauth__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cloud-oauth__divider::before,
+.cloud-oauth__divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line, rgba(0, 0, 0, 0.12));
+}
+
+@media (max-width: 620px) {
+  .cloud-sql { max-height: 180px; font-size: 11px; }
+  .cloud-step { padding: 10px; }
+}

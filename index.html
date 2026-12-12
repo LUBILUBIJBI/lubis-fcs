@@ -36,7 +36,7 @@
        darf die Handy-Leiste auf dem PC nicht unten auftauchen. */
     @media (min-width: 861px) { .mobile-nav { display: none !important; } }
   </style>
-  <link rel="stylesheet" href="assets/styles.css?v=17">
+  <link rel="stylesheet" href="assets/styles.css?v=18">
 </head>
 <body class="lubi-app">
   <header class="site-header">
@@ -65,6 +65,11 @@
             <option value="auto" data-i18n="langAuto">Automatisch</option>
           </select>
         </div>
+        <button class="btn btn--ghost account-btn" type="button" id="accountBtn" data-lubi-action="open-account" aria-label="Konto">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+          <span data-i18n="account">Konto</span>
+          <span class="account-dot" id="accountDot" aria-hidden="true" hidden></span>
+        </button>
         <button class="btn btn--ghost" type="button" data-lubi-action="open-ai">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/><path d="M5 14l.7 1.8L7.5 16.5l-1.8.7L5 19l-.7-1.8-1.8-.7 1.8-.7L5 14Z"/></svg>
           <span data-i18n="aiPrompt">AI-Prompt</span>
@@ -717,6 +722,111 @@
     </div>
   </div>
 
+  <!-- ================= ACCOUNT / CLOUD MODAL ================= -->
+  <div class="modal-backdrop" id="cloudModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cloudTitle">
+      <button class="modal__close" type="button" data-lubi-close aria-label="Schließen">×</button>
+      <div class="modal__body">
+        <span class="modal__eyebrow" data-i18n="accountEyebrow">Cloud</span>
+        <h2 class="modal__title" id="cloudTitle" data-i18n="accountTitle">LUBI-Konto</h2>
+        <p class="modal__text" data-i18n="accountText">Melde dich an, damit deine Lektionen auf allen Geräten verfügbar sind.</p>
+
+        <div id="cloudSetupPane" hidden>
+          <div class="cloud-steps">
+            <div class="cloud-step">
+              <b>1</b>
+              <div>
+                <strong data-i18n="accountSetupStep1Title">Supabase-Projekt erstellen</strong>
+                <span data-i18n="accountSetupStep1Text">Kostenlos auf supabase.com anmelden und ein neues Projekt anlegen.</span>
+              </div>
+            </div>
+            <div class="cloud-step">
+              <b>2</b>
+              <div>
+                <strong data-i18n="accountSetupStep2Title">SQL einmal ausführen</strong>
+                <span data-i18n="accountSetupStep2Text">Im SQL-Editor einfügen und ausführen. Das legt die Tabelle mit sicheren Zugriffsregeln an.</span>
+              </div>
+            </div>
+            <div class="cloud-step">
+              <b>3</b>
+              <div>
+                <strong data-i18n="accountSetupStep3Title">URL und anon key eintragen</strong>
+                <span data-i18n="accountSetupStep3Text">Zu finden unter Project Settings → API.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="cloud-sql-wrap">
+            <div class="field__head">
+              <span class="field__label" data-i18n="accountSqlLabel">SQL für Supabase</span>
+              <button class="btn btn--soft btn--sm" type="button" id="cloudCopySqlBtn" data-i18n="copy">Kopieren</button>
+            </div>
+            <pre class="cloud-sql" id="cloudSetupSql"></pre>
+          </div>
+
+          <label class="field">
+            <span class="field__label" data-i18n="accountUrlLabel">Projekt-URL</span>
+            <input class="input" type="url" id="cloudUrlInput" placeholder="https://dein-projekt.supabase.co" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field__label" data-i18n="accountKeyLabel">anon public key</span>
+            <input class="input" type="text" id="cloudKeyInput" placeholder="eyJhbGciOi..." autocomplete="off" spellcheck="false">
+          </label>
+          <p class="cloud-error" id="cloudSetupError" hidden></p>
+          <div class="result-actions">
+            <button class="btn btn--primary" type="button" id="cloudSaveConfigBtn" data-i18n="accountSaveConfig">Verbindung speichern</button>
+          </div>
+          <p class="option-card__hint" data-i18n="accountKeyHint">Der anon public key ist öffentlich. Verwende niemals den service_role key.</p>
+        </div>
+
+        <div id="cloudAuthPane" hidden>
+          <div class="tabs">
+            <button class="tab is-active" type="button" data-cloud-tab="login" data-i18n="accountLoginTab">Anmelden</button>
+            <button class="tab" type="button" data-cloud-tab="register" data-i18n="accountRegisterTab">Registrieren</button>
+          </div>
+          <div class="cloud-oauth" id="cloudOAuth" hidden>
+            <button class="btn btn--soft cloud-oauth__btn" type="button" data-oauth-provider="google" data-i18n="accountGoogle">Mit Google anmelden</button>
+            <button class="btn btn--soft cloud-oauth__btn" type="button" data-oauth-provider="discord" data-i18n="accountDiscord">Mit Discord anmelden</button>
+            <div class="cloud-oauth__divider"><span data-i18n="accountOr">oder mit E-Mail</span></div>
+          </div>
+          <form id="cloudAuthForm" novalidate>
+            <label class="field">
+              <span class="field__label" data-i18n="accountEmail">E-Mail</span>
+              <input class="input" type="email" id="cloudEmailInput" autocomplete="email" inputmode="email" placeholder="du@beispiel.de">
+            </label>
+            <label class="field">
+              <span class="field__label" data-i18n="accountPassword">Passwort</span>
+              <input class="input" type="password" id="cloudPasswordInput" autocomplete="current-password" placeholder="••••••••">
+            </label>
+            <p class="option-card__hint" id="cloudPasswordHint" data-i18n="accountPasswordHint">Mindestens 6 Zeichen.</p>
+            <p class="cloud-error" id="cloudAuthError" hidden></p>
+            <div class="result-actions">
+              <button class="btn btn--primary" type="submit" id="cloudAuthSubmit" data-i18n="accountLoginBtn">Anmelden</button>
+            </div>
+          </form>
+          <p class="option-card__hint" data-i18n="accountMergeNote">Beim Anmelden werden lokale und Cloud-Lektionen zusammengeführt.</p>
+          <button class="cloud-link" type="button" id="cloudChangeConfigBtn" data-i18n="accountChangeConfig">Supabase-Verbindung ändern</button>
+        </div>
+
+        <div id="cloudAccountPane" hidden>
+          <div class="cloud-account">
+            <span class="cloud-account__avatar" id="cloudAvatar">L</span>
+            <div class="cloud-account__body">
+              <strong id="cloudAccountEmail"></strong>
+              <span data-i18n="accountSignedIn">Angemeldet – deine Lektionen werden synchronisiert.</span>
+            </div>
+          </div>
+          <p class="cloud-status" id="cloudStatus"></p>
+          <div class="result-actions">
+            <button class="btn btn--primary" type="button" id="cloudSyncBtn" data-i18n="accountSyncNow">Jetzt synchronisieren</button>
+            <button class="btn btn--ghost" type="button" id="cloudSignOutBtn" data-i18n="accountSignOut">Abmelden</button>
+          </div>
+          <button class="cloud-link" type="button" id="cloudChangeConfigBtn2" data-i18n="accountChangeConfig">Supabase-Verbindung ändern</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= INSTALL BANNER (Handy / Tablet) ================= -->
   <aside class="install-banner" id="installBanner" hidden aria-live="polite">
     <span class="install-banner__icon" aria-hidden="true">
@@ -730,14 +840,16 @@
     <button class="install-banner__close" type="button" id="installBannerClose" aria-label="Hinweis schließen">×</button>
   </aside>
 
-  <script src="assets/core.js?v=17"></script>
-  <script src="assets/lub.js?v=17"></script>
-  <script src="assets/ui.js?v=17"></script>
-  <script src="assets/languages.js?v=17"></script>
-  <script src="assets/languages-it.js?v=17"></script>
-  <script src="assets/languages-tr.js?v=17"></script>
-  <script src="assets/mobile.js?v=17"></script>
-  <script src="assets/zip.js?v=17"></script>
-  <script src="assets/app.js?v=17"></script>
+  <script src="assets/core.js?v=18"></script>
+  <script src="assets/lub.js?v=18"></script>
+  <script src="assets/ui.js?v=18"></script>
+  <script src="assets/languages.js?v=18"></script>
+  <script src="assets/languages-it.js?v=18"></script>
+  <script src="assets/languages-tr.js?v=18"></script>
+  <script src="assets/mobile.js?v=18"></script>
+  <script src="assets/zip.js?v=18"></script>
+  <script src="assets/supabase-config.js?v=18"></script>
+  <script src="assets/cloud.js?v=18"></script>
+  <script src="assets/app.js?v=18"></script>
 </body>
 </html>
