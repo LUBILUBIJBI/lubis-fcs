@@ -43,31 +43,74 @@
   }
 
   const THEME_KEY = 'lubi.theme';
+  const THEME_ORDER = ['auto', 'light', 'dark'];
+
+  function themeChoice() {
+    try {
+      const stored = localStorage.getItem(THEME_KEY);
+      return THEME_ORDER.indexOf(stored) >= 0 ? stored : 'light';
+    } catch (_) {
+      return 'light';
+    }
+  }
+
+  function systemTheme() {
+    try {
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch (_) {
+      return 'light';
+    }
+  }
 
   function currentTheme() {
     return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
   }
 
-  function setTheme(theme, remember) {
-    const value = theme === 'dark' ? 'dark' : 'light';
+  function applyTheme(choice) {
+    const value = choice === 'dark' ? 'dark' : (choice === 'light' ? 'light' : systemTheme());
     document.documentElement.setAttribute('data-theme', value);
-    if (remember) {
-      document.documentElement.setAttribute('data-theme-choice', value);
-      try { localStorage.setItem(THEME_KEY, value); } catch (_) {}
-    }
+    document.documentElement.setAttribute('data-theme-choice', choice);
     updateThemeButton();
   }
 
+  function setTheme(theme, remember) {
+    if (remember) {
+      try { localStorage.setItem(THEME_KEY, theme); } catch (_) {}
+    }
+    applyTheme(theme);
+  }
+
+  // Reihenfolge: Automatisch (System) -> Hell -> Dunkel -> Automatisch
   function toggleTheme() {
-    setTheme(currentTheme() === 'dark' ? 'light' : 'dark', true);
+    const next = THEME_ORDER[(THEME_ORDER.indexOf(themeChoice()) + 1) % THEME_ORDER.length];
+    setTheme(next, true);
+    if (next === 'auto') UI.toast(t('themeAuto'), 'info');
+  }
+
+  function selectTheme(choice) {
+    if (THEME_ORDER.indexOf(choice) < 0) return;
+    setTheme(choice, true);
+    if (choice === 'auto') UI.toast(t('themeAuto'), 'info');
   }
 
   function updateThemeButton() {
-    const button = document.getElementById('themeToggleBtn');
-    if (!button) return;
-    const label = currentTheme() === 'dark' ? t('themeToLight') : t('themeToDark');
-    button.setAttribute('aria-label', label);
-    button.setAttribute('title', label);
+    const wrap = document.getElementById('themeSwitch');
+    if (!wrap) return;
+    const choice = themeChoice();
+    const dark = currentTheme() === 'dark';
+    wrap.setAttribute('data-choice', choice);
+    const labels = {
+      auto: t('themeAutoShort') + ' (' + t(dark ? 'themeDarkShort' : 'themeLightShort') + ')',
+      light: t('themeLightShort'),
+      dark: t('themeDarkShort')
+    };
+    Array.prototype.forEach.call(wrap.querySelectorAll('[data-theme-value]'), function (btn) {
+      const value = btn.getAttribute('data-theme-value');
+      const label = labels[value] || value;
+      btn.setAttribute('aria-checked', value === choice ? 'true' : 'false');
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    });
   }
 
   function plural(n, oneKey, manyKey, vars) {
@@ -506,7 +549,7 @@
     const value = String(choice == null ? '' : choice);
     state.localeChoice = value === 'auto' ? 'auto' : (KK.normalizeUiLocale(value) || 'auto');
     state.locale = state.localeChoice === 'auto' ? KK.detectUiLocale() : state.localeChoice;
-    ui.promptLang = state.locale === 'en' ? 'en' : 'de';
+    ui.promptLang = normalizePromptLang(state.locale);
     saveState();
     applyTranslations();
     renderCurrentView();
@@ -687,6 +730,8 @@
       testGradeActions: $('#testGradeActions'),
       testRightBtn: $('#testRightBtn'),
       testWrongBtn: $('#testWrongBtn'),
+      testQuiz: $('#testQuiz'),
+      testQuizOptions: $('#testQuizOptions'),
       testFeedback: $('#testFeedback'),
       scoreRing: $('#scoreRing'),
       scoreValue: $('#scoreValue'),
@@ -731,8 +776,13 @@
       cloudSaveConfigBtn: $('#cloudSaveConfigBtn'),
       cloudCopySqlBtn: $('#cloudCopySqlBtn'),
       cloudEmailInput: $('#cloudEmailInput'),
+      cloudUsernameInput: $('#cloudUsernameInput'),
+      cloudEmailField: $('#cloudEmailField'),
+      cloudUsernameField: $('#cloudUsernameField'),
       cloudPasswordInput: $('#cloudPasswordInput'),
       cloudPasswordHint: $('#cloudPasswordHint'),
+      cloudAuthNote: $('#cloudAuthNote'),
+      cloudTempInfo: $('#cloudTempInfo'),
       cloudAuthError: $('#cloudAuthError'),
       cloudAuthSubmit: $('#cloudAuthSubmit'),
       cloudAuthForm: $('#cloudAuthForm'),
@@ -775,11 +825,13 @@
       importData: { decks: [], files: [], rejected: [], locked: [], error: '' },
       exportDeckId: null,
       cloudTab: 'login',
+      cloudKind: 'email',
       cloudBusy: false,
       cloudStatus: '',
       cloudError: '',
       cloudSetupOpen: false,
-      promptLang: state.locale === 'en' ? 'en' : 'de'
+      promptLang: normalizePromptLang(state.locale),
+      promptKind: 'cards'
     };
     normalizeDeckTimestamps();
     cacheElements();
@@ -794,11 +846,9 @@
     // selbst ueberschrieben hat.
     if (window.matchMedia) {
       const media = window.matchMedia('(prefers-color-scheme: dark)');
-      const onChange = function (event) {
-        let choice = 'auto';
-        try { choice = localStorage.getItem(THEME_KEY) || 'auto'; } catch (_) {}
-        if (choice !== 'auto') return;
-        setTheme(event.matches ? 'dark' : 'light', false);
+      const onChange = function () {
+        if (themeChoice() !== 'auto') return;
+        applyTheme('auto');
       };
       if (media.addEventListener) media.addEventListener('change', onChange);
       else if (media.addListener) media.addListener(onChange);
@@ -815,8 +865,16 @@
       const oauthError = CLOUD.consumeOAuthError();
       if (oauthError) UI.toast(t('accountOAuthError'), 'info');
     }
+    scheduleCloudPoll();
     window.addEventListener('online', function () {
       if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession()) syncCloud('full', true);
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible') return;
+      if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession() && navigator.onLine) syncCloud('full', true);
+    });
+    window.addEventListener('focus', function () {
+      if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession() && navigator.onLine) syncCloud('full', true);
     });
     if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession()) {
       window.setTimeout(function () { syncCloud('full', true); }, 1200);
@@ -1351,6 +1409,7 @@
   function renderTestModeList() {
     const modes = [
       { id: 'type', name: t('testModeType'), desc: t('testModeTypeDesc') },
+      { id: 'quiz', name: t('testModeQuiz'), desc: t('testModeQuizDesc') },
       { id: 'self', name: t('testModeSelf'), desc: t('testModeSelfDesc') },
       { id: 'points', name: t('testModePoints'), desc: t('testModePointsDesc') }
     ];
@@ -1439,9 +1498,25 @@
         answer: frontSide ? entry.card.back : entry.card.front
       };
     });
+    if (mode === 'quiz') buildQuizOptions(questions);
     ui.testResult = null;
     ui.test = createTestSession(mode, createTestSettings(ui.testSettings), questions);
     renderTest();
+  }
+
+  // Baut für jede Frage drei Antwortoptionen (A/B/C). Die falschen Optionen
+  // kommen aus den anderen Karten, damit sie plausibel bleiben.
+  function buildQuizOptions(questions) {
+    const pool = [];
+    questions.forEach(function (question) {
+      const answer = String(question.answer || '').trim();
+      if (answer && pool.indexOf(answer) === -1) pool.push(answer);
+    });
+    questions.forEach(function (question) {
+      const answer = String(question.answer || '').trim();
+      const distractors = KK.shuffleArray(pool.filter(function (item) { return item !== answer; })).slice(0, 2);
+      question.options = KK.shuffleArray([answer].concat(distractors));
+    });
   }
 
   function createTestSettings(source) {
@@ -1500,6 +1575,10 @@
   function renderTestSession() {
     const test = ui.test;
     if (!test || !test.active) return;
+    if (test.mode === 'quiz') {
+      renderQuizSession();
+      return;
+    }
     const isPoints = test.mode === 'points';
     const isSelf = test.mode === 'self' || isPoints;
     const queueMode = isPoints || test.mode === 'self';
@@ -1554,6 +1633,7 @@
     els.testBeforeSubmit.hidden = !showForm;
 
     els.testSelf.hidden = !isSelf || test.submitted;
+    els.testQuiz.hidden = true;
     els.testRevealBox.hidden = !isSelf || !test.revealed;
     els.testRevealText.textContent = question.answer;
     els.testRevealBtn.hidden = !isSelf || test.revealed;
@@ -1595,6 +1675,67 @@
         setTimeout(function () { try { nextBtn.focus(); } catch (_) {} }, 30);
       }
     }
+  }
+
+  function renderQuizSession() {
+    const test = ui.test;
+    if (!test || !test.active) return;
+    const question = test.questions[test.index];
+    if (!question) return;
+
+    els.testSetup.hidden = true;
+    els.testResult.hidden = true;
+    els.testSession.hidden = false;
+
+    const progress = ((test.index) / test.questions.length) * 100;
+    els.testProgressBar.style.width = progress + '%';
+    els.testProgressText.textContent = t('testQuestionCounter', {
+      current: test.index + 1,
+      total: test.questions.length
+    });
+    els.testQuestionCounter.hidden = true;
+    els.testPointsBadge.hidden = true;
+    els.testDeckBadge.textContent = question.deckName;
+    els.testPromptLang.textContent = t('question');
+    els.testPromptText.textContent = question.prompt;
+    els.testInstruction.textContent = t('testQuizInstruction');
+
+    els.testSelf.hidden = true;
+    els.testAnswerForm.hidden = true;
+    els.testBeforeSubmit.hidden = true;
+    els.testFeedback.hidden = true;
+    els.testFeedback.innerHTML = '';
+    els.testQuiz.hidden = false;
+
+    els.testQuizOptions.innerHTML = (question.options || []).map(function (option, index) {
+      return [
+        '<button class="quiz-option" type="button" data-quiz-index="' + index + '">',
+        '  <span class="quiz-option__key">' + String.fromCharCode(65 + index) + '</span>',
+        '  <span class="quiz-option__text">' + escape(option) + '</span>',
+        '</button>'
+      ].join('');
+    }).join('');
+  }
+
+  function answerQuiz(optionIndex) {
+    const test = ui.test;
+    if (!test || !test.active || test.mode !== 'quiz') return;
+    const question = test.questions[test.index];
+    if (!question) return;
+    const chosen = (question.options || [])[optionIndex];
+    if (typeof chosen !== 'string') return;
+    test.answers.push({
+      question: question,
+      userAnswer: chosen,
+      skipped: false,
+      correct: chosen === question.answer
+    });
+    if (test.index >= test.questions.length - 1) {
+      finishTest();
+      return;
+    }
+    test.index += 1;
+    renderTestSession();
   }
 
   function revealTestAnswer() {
@@ -1731,7 +1872,9 @@
     els.testSession.hidden = true;
     els.testResult.hidden = false;
     els.scoreRing.style.setProperty('--score', result.score);
-    els.scoreValue.innerHTML = result.score + '<span>%</span>';
+    els.scoreValue.innerHTML = result.mode === 'quiz'
+      ? result.correct + '<span>/' + result.total + '</span>'
+      : result.score + '<span>%</span>';
     if (result.score === 100) els.resultTitle.textContent = t('resultPerfect');
     else if (result.score >= 70) els.resultTitle.textContent = t('resultGreat');
     else els.resultTitle.textContent = t('resultKeep');
@@ -1752,7 +1895,7 @@
     els.retryEliminatedBtn.hidden = eliminated.length === 0;
     els.downloadLessonBtn.hidden = eliminated.length === 0;
 
-    const wrong = uniqueWrongAnswers(result.answers);
+    const wrong = result.mode === 'quiz' ? [] : uniqueWrongAnswers(result.answers);
     els.retryMistakesBtn.hidden = wrong.length === 0;
     els.resultReview.hidden = wrong.length === 0;
     if (wrong.length) {
@@ -2231,13 +2374,19 @@
         renderAiPrompt();
       });
     });
+    $$('[data-lubi-prompt-kind]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        ui.promptKind = button.getAttribute('data-lubi-prompt-kind') === 'quiz' ? 'quiz' : 'cards';
+        renderAiPrompt();
+      });
+    });
     $('#copyPromptBtn').addEventListener('click', copyPrompt);
     $('#copyPromptTopBtn').addEventListener('click', copyPrompt);
     $('#downloadTemplateBtn').addEventListener('click', downloadTemplate);
   }
 
   function openAiModal() {
-    ui.promptLang = state.locale === 'en' ? 'en' : 'de';
+    ui.promptLang = normalizePromptLang(state.locale);
     renderAiPrompt();
     UI.openModal('aiModal');
   }
@@ -2252,35 +2401,19 @@
     };
   }
 
-  function buildAiPrompt(lang) {
-    if (lang === 'en') {
-      return [
-        'You are my flashcard assistant. I will send you a photo or text.',
-        '',
-        'Task:',
-        '1. Read every pair from the image/text.',
-        '2. Match each question with its correct answer.',
-        '3. Return the cards as JSON – no Markdown, no code block, no explanation.',
-        '',
-        'Format:',
-        '{',
-        '  "deck": {',
-        '    "name": "Unit 1"',
-        '  },',
-        '  "cards": [',
-        '    { "type": "normal_card", "question": "die Neugier", "answer": "curiosity" }',
-        '  ]',
-        '}',
-        '',
-        'Rules:',
-        '- "question" is what is shown first.',
-        '- "answer" is the solution.',
-        '- One card per pair, no numbering.',
-        '- No extra fields, no Markdown, no explanations.',
-        '- If something is unclear, choose the most likely answer.'
-      ].join('\n');
-    }
-    return [
+  const PROMPT_FORMAT = [
+    '{',
+    '  "deck": {',
+    '    "name": "Unit 1"',
+    '  },',
+    '  "cards": [',
+    '    { "type": "normal_card", "question": "die Neugier", "answer": "curiosity" }',
+    '  ]',
+    '}'
+  ];
+
+  const AI_PROMPTS = {
+    de: [
       'Du bist mein Flashcard-Assistent. Ich schicke dir ein Foto oder einen Text.',
       '',
       'Aufgabe:',
@@ -2289,14 +2422,7 @@
       '3. Gib die Karten als JSON zurück – ohne Markdown, ohne Codeblock, ohne Erklärung.',
       '',
       'Format:',
-      '{',
-      '  "deck": {',
-      '    "name": "Unit 1"',
-      '  },',
-      '  "cards": [',
-      '    { "type": "normal_card", "question": "die Neugier", "answer": "curiosity" }',
-      '  ]',
-      '}',
+      ...PROMPT_FORMAT,
       '',
       'Regeln:',
       '- "question" ist das, was zuerst gezeigt wird.',
@@ -2304,21 +2430,297 @@
       '- Eine Karte pro Paar, keine Nummerierung.',
       '- Keine zusätzlichen Felder, kein Markdown, keine Erklärungen.',
       '- Wenn etwas unklar ist, nimm die wahrscheinlichste Antwort.'
-    ].join('\n');
+    ],
+    en: [
+      'You are my flashcard assistant. I will send you a photo or text.',
+      '',
+      'Task:',
+      '1. Read every pair from the image/text.',
+      '2. Match each question with its correct answer.',
+      '3. Return the cards as JSON – no Markdown, no code block, no explanation.',
+      '',
+      'Format:',
+      ...PROMPT_FORMAT,
+      '',
+      'Rules:',
+      '- "question" is what is shown first.',
+      '- "answer" is the solution.',
+      '- One card per pair, no numbering.',
+      '- No extra fields, no Markdown, no explanations.',
+      '- If something is unclear, choose the most likely answer.'
+    ],
+    zh: [
+      '你是我的闪卡助手。我会发给你一张照片或一段文字。',
+      '',
+      '任务：',
+      '1. 从图片/文字中读出每一组内容。',
+      '2. 为每个问题配上正确的答案。',
+      '3. 用 JSON 返回卡片——不要 Markdown，不要代码块，不要解释。',
+      '',
+      '格式：',
+      ...PROMPT_FORMAT,
+      '',
+      '规则：',
+      '- "question" 是先显示的内容。',
+      '- "answer" 是正确答案。',
+      '- 每组内容一张卡片，不要编号。',
+      '- 不要额外字段，不要 Markdown，不要解释。',
+      '- 如果有不清楚的地方，选择最可能的答案。'
+    ],
+    es: [
+      'Eres mi asistente de tarjetas. Te enviaré una foto o un texto.',
+      '',
+      'Tarea:',
+      '1. Lee todos los pares de la imagen/texto.',
+      '2. Asigna a cada pregunta su respuesta correcta.',
+      '3. Devuelve las tarjetas en JSON: sin Markdown, sin bloque de código, sin explicaciones.',
+      '',
+      'Formato:',
+      ...PROMPT_FORMAT,
+      '',
+      'Reglas:',
+      '- "question" es lo que se muestra primero.',
+      '- "answer" es la solución.',
+      '- Una tarjeta por par, sin numeración.',
+      '- Sin campos extra, sin Markdown, sin explicaciones.',
+      '- Si algo no está claro, elige la respuesta más probable.'
+    ],
+    fr: [
+      'Tu es mon assistant de flashcards. Je vais t’envoyer une photo ou un texte.',
+      '',
+      'Tâche :',
+      '1. Lis chaque paire depuis l’image/le texte.',
+      '2. Associe chaque question à sa bonne réponse.',
+      '3. Renvoie les cartes en JSON — sans Markdown, sans bloc de code, sans explication.',
+      '',
+      'Format :',
+      ...PROMPT_FORMAT,
+      '',
+      'Règles :',
+      '- "question" est ce qui s’affiche en premier.',
+      '- "answer" est la solution.',
+      '- Une carte par paire, sans numérotation.',
+      '- Pas de champs en plus, pas de Markdown, pas d’explications.',
+      '- Si quelque chose n’est pas clair, choisis la réponse la plus probable.'
+    ],
+    it: [
+      'Sei il mio assistente di flashcard. Ti invierò una foto o un testo.',
+      '',
+      'Compito:',
+      '1. Leggi ogni coppia dall’immagine/dal testo.',
+      '2. Abbina ogni domanda alla risposta corretta.',
+      '3. Restituisci le carte in JSON: senza Markdown, senza blocco di codice, senza spiegazioni.',
+      '',
+      'Formato:',
+      ...PROMPT_FORMAT,
+      '',
+      'Regole:',
+      '- "question" è ciò che viene mostrato per primo.',
+      '- "answer" è la soluzione.',
+      '- Una carta per coppia, senza numerazione.',
+      '- Nessun campo extra, niente Markdown, nessuna spiegazione.',
+      '- Se qualcosa non è chiaro, scegli la risposta più probabile.'
+    ],
+    tr: [
+      'Sen benim kart asistanımsın. Sana bir fotoğraf veya metin göndereceğim.',
+      '',
+      'Görev:',
+      '1. Görseldeki/metindeki her eşleşmeyi oku.',
+      '2. Her soruya doğru cevabı eşleştir.',
+      '3. Kartları JSON olarak döndür — Markdown yok, kod bloğu yok, açıklama yok.',
+      '',
+      'Biçim:',
+      ...PROMPT_FORMAT,
+      '',
+      'Kurallar:',
+      '- "question" önce gösterilen kısımdır.',
+      '- "answer" doğru cevaptır.',
+      '- Her eşleşme için bir kart, numaralandırma yok.',
+      '- Ek alan yok, Markdown yok, açıklama yok.',
+      '- Bir şey belirsizse en olası cevabı seç.'
+    ],
+    pt: [
+      'Você é meu assistente de flashcards. Vou te enviar uma foto ou um texto.',
+      '',
+      'Tarefa:',
+      '1. Leia cada par da imagem/texto.',
+      '2. Relacione cada pergunta com a resposta correta.',
+      '3. Devolva as cartas em JSON — sem Markdown, sem bloco de código, sem explicação.',
+      '',
+      'Formato:',
+      ...PROMPT_FORMAT,
+      '',
+      'Regras:',
+      '- "question" é o que aparece primeiro.',
+      '- "answer" é a solução.',
+      '- Uma carta por par, sem numeração.',
+      '- Sem campos extras, sem Markdown, sem explicações.',
+      '- Se algo não estiver claro, escolha a resposta mais provável.'
+    ],
+    ru: [
+      'Ты мой помощник по карточкам. Я отправлю тебе фото или текст.',
+      '',
+      'Задача:',
+      '1. Прочитай все пары с изображения или из текста.',
+      '2. Подбери к каждому вопросу правильный ответ.',
+      '3. Верни карточки в формате JSON — без Markdown, без блока кода, без объяснений.',
+      '',
+      'Формат:',
+      ...PROMPT_FORMAT,
+      '',
+      'Правила:',
+      '- "question" — то, что показывается первым.',
+      '- "answer" — правильный ответ.',
+      '- Одна карточка на пару, без нумерации.',
+      '- Без лишних полей, без Markdown, без объяснений.',
+      '- Если что-то неясно, выбери наиболее вероятный ответ.'
+    ],
+    ar: [
+      'أنت مساعدي في البطاقات التعليمية. سأرسل لك صورة أو نصًا.',
+      '',
+      'المهمة:',
+      '1. اقرأ كل زوج من الصورة أو النص.',
+      '2. اربط كل سؤال بجوابه الصحيح.',
+      '3. أعد البطاقات بصيغة JSON — بدون Markdown، وبدون كتلة كود، وبدون شرح.',
+      '',
+      'الصيغة:',
+      ...PROMPT_FORMAT,
+      '',
+      'القواعد:',
+      '- "question" هو ما يظهر أولًا.',
+      '- "answer" هو الحل الصحيح.',
+      '- بطاقة واحدة لكل زوج، بدون ترقيم.',
+      '- بدون حقول إضافية، وبدون Markdown، وبدون شروحات.',
+      '- إذا كان هناك شيء غير واضح، اختر الجواب الأكثر احتمالًا.'
+    ],
+    hi: [
+      'आप मेरे फ्लैशकार्ड सहायक हैं। मैं आपको एक फ़ोटो या टेक्स्ट भेजूँगा।',
+      '',
+      'कार्य:',
+      '1. छवि/टेक्स्ट से हर जोड़ी पढ़ें।',
+      '2. हर प्रश्न को सही उत्तर के साथ मिलाएँ।',
+      '3. कार्ड JSON में लौटाएँ — Markdown नहीं, कोड ब्लॉक नहीं, व्याख्या नहीं।',
+      '',
+      'प्रारूप:',
+      ...PROMPT_FORMAT,
+      '',
+      'नियम:',
+      '- "question" वह है जो पहले दिखाया जाता है।',
+      '- "answer" सही उत्तर है।',
+      '- हर जोड़ी के लिए एक कार्ड, कोई क्रमांकन नहीं।',
+      '- कोई अतिरिक्त फ़ील्ड नहीं, Markdown नहीं, कोई व्याख्या नहीं।',
+      '- अगर कुछ अस्पष्ट है, तो सबसे संभावित उत्तर चुनें।'
+    ],
+    id: [
+      'Kamu adalah asisten flashcard saya. Saya akan mengirimkan foto atau teks.',
+      '',
+      'Tugas:',
+      '1. Baca setiap pasangan dari gambar/teks.',
+      '2. Cocokkan setiap pertanyaan dengan jawaban yang benar.',
+      '3. Kembalikan kartu sebagai JSON — tanpa Markdown, tanpa blok kode, tanpa penjelasan.',
+      '',
+      'Format:',
+      ...PROMPT_FORMAT,
+      '',
+      'Aturan:',
+      '- "question" adalah yang ditampilkan lebih dulu.',
+      '- "answer" adalah jawabannya.',
+      '- Satu kartu per pasangan, tanpa penomoran.',
+      '- Tanpa kolom tambahan, tanpa Markdown, tanpa penjelasan.',
+      '- Jika ada yang tidak jelas, pilih jawaban yang paling mungkin.'
+    ],
+    ja: [
+      'あなたは私のフラッシュカード補助です。私が写真またはテキストを送ります。',
+      '',
+      'タスク：',
+      '1. 画像またはテキストからすべてのペアを読み取る。',
+      '2. 各質問に正しい答えを対応させる。',
+      '3. カードをJSONで返す — Markdownなし、コードブロックなし、説明なし。',
+      '',
+      '形式：',
+      ...PROMPT_FORMAT,
+      '',
+      'ルール：',
+      '- "question" は最初に表示される内容です。',
+      '- "answer" は正解です。',
+      '- ペアごとに1枚、番号付けなし。',
+      '- 余計なフィールドなし、Markdownなし、説明なし。',
+      '- 不明な場合は、最も可能性の高い答えを選ぶ。'
+    ],
+    ko: [
+      '당신은 제 플래시카드 도우미입니다. 제가 사진이나 텍스트를 보낼게요.',
+      '',
+      '작업:',
+      '1. 이미지/텍스트에서 모든 쌍을 읽으세요.',
+      '2. 각 질문에 올바른 답을 연결하세요.',
+      '3. 카드를 JSON으로 반환하세요 — Markdown 없이, 코드 블록 없이, 설명 없이.',
+      '',
+      '형식:',
+      ...PROMPT_FORMAT,
+      '',
+      '규칙:',
+      '- "question"은 먼저 표시되는 내용입니다.',
+      '- "answer"는 정답입니다.',
+      '- 쌍마다 카드 하나, 번호 매기기 없음.',
+      '- 추가 필드 없음, Markdown 없음, 설명 없음.',
+      '- 확실하지 않으면 가장 가능성 높은 답을 고르세요.'
+    ]
+  };
+
+  // Extra rules that turn the card prompt into a multiple-choice quiz prompt.
+  // The app builds the A/B/C options from the other cards, so the AI only
+  // needs to produce short, clearly different answers.
+  const QUIZ_ADDENDUM = {
+    de: ['', 'Zusatz für den Quiz-Modus (A/B/C):', '- Schreibe kurze, eindeutige Antworten (höchstens 3 Wörter).', '- Liefere mindestens 6 Karten, damit drei Antwortoptionen möglich sind.', '- Die Antworten müssen sich klar voneinander unterscheiden.'],
+    en: ['', 'Extra rules for quiz mode (A/B/C):', '- Keep answers short and unambiguous (three words max).', '- Provide at least 6 cards so three answer options can be built.', '- Answers must be clearly different from each other.'],
+    zh: ['', '测验模式（A/B/C）附加规则：', '- 答案要简短明确（最多三个词）。', '- 至少提供 6 张卡片，才能生成三个选项。', '- 答案之间必须明显不同。'],
+    es: ['', 'Reglas extra para el modo quiz (A/B/C):', '- Respuestas cortas y claras (máximo tres palabras).', '- Al menos 6 tarjetas para poder crear tres opciones.', '- Las respuestas deben diferenciarse claramente.'],
+    fr: ['', 'Règles supplémentaires pour le mode quiz (A/B/C) :', '- Des réponses courtes et sans ambiguïté (trois mots maximum).', '- Au moins 6 cartes pour pouvoir proposer trois options.', '- Les réponses doivent être clairement différentes.'],
+    it: ['', 'Regole extra per la modalità quiz (A/B/C):', '- Risposte brevi e senza ambiguità (massimo tre parole).', '- Almeno 6 carte per poter creare tre opzioni.', '- Le risposte devono essere chiaramente diverse.'],
+    tr: ['', 'Quiz modu (A/B/C) için ek kurallar:', '- Kısa ve net cevaplar yaz (en fazla üç kelime).', '- Üç seçenek oluşabilmesi için en az 6 kart ver.', '- Cevaplar birbirinden açıkça farklı olmalı.'],
+    pt: ['', 'Regras extras para o modo quiz (A/B/C):', '- Respostas curtas e claras (no máximo três palavras).', '- Pelo menos 6 cartões para gerar três opções.', '- As respostas devem ser claramente diferentes.'],
+    ru: ['', 'Дополнительные правила для режима викторины (A/B/C):', '- Короткие и однозначные ответы (не более трёх слов).', '- Не менее 6 карточек, чтобы можно было создать три варианта.', '- Ответы должны явно отличаться друг от друга.'],
+    ar: ['', 'قواعد إضافية لوضع الاختبار (A/B/C):', '- إجابات قصيرة وواضحة (ثلاث كلمات كحد أقصى).', '- ست بطاقات على الأقل حتى يمكن إنشاء ثلاثة خيارات.', '- يجب أن تكون الإجابات مختلفة بوضوح.'],
+    hi: ['', 'क्विज़ मोड (A/B/C) के लिए अतिरिक्त नियम:', '- छोटे और स्पष्ट उत्तर लिखें (अधिकतम तीन शब्द)।', '- कम से कम 6 कार्ड दें ताकि तीन विकल्प बन सकें।', '- उत्तर एक-दूसरे से स्पष्ट रूप से अलग हों।'],
+    id: ['', 'Aturan tambahan untuk mode kuis (A/B/C):', '- Jawaban singkat dan jelas (maksimal tiga kata).', '- Minimal 6 kartu agar tiga pilihan bisa dibuat.', '- Jawaban harus jelas berbeda satu sama lain.'],
+    ja: ['', 'クイズモード（A/B/C）の追加ルール：', '- 答えは短く明確に（最大3語）。', '- 3つの選択肢を作れるよう、カードは6枚以上。', '- 答え同士ははっきり違う内容にする。'],
+    ko: ['', '퀴즈 모드(A/B/C) 추가 규칙:', '- 답은 짧고 분명하게 (최대 세 단어).', '- 세 개의 선택지를 만들 수 있도록 카드를 최소 6장 제공.', '- 답들은 서로 확실히 달라야 합니다.']
+  };
+
+  function normalizePromptLang(lang) {
+    return Object.prototype.hasOwnProperty.call(AI_PROMPTS, lang) ? lang : 'en';
+  }
+
+  function promptLangWithFallback(lang, source) {
+    return Object.prototype.hasOwnProperty.call(source, lang) ? lang : 'en';
+  }
+
+  function buildAiPrompt(lang, kind) {
+    const code = normalizePromptLang(lang);
+    const lines = AI_PROMPTS[code].slice();
+    if (kind === 'quiz') {
+      const quiz = QUIZ_ADDENDUM[promptLangWithFallback(code, QUIZ_ADDENDUM)];
+      return lines.concat(quiz).join('\n');
+    }
+    return lines.join('\n');
   }
 
   function renderAiPrompt() {
     if (!els.aiPromptText) return;
-    const lang = ui && ui.promptLang === 'en' ? 'en' : 'de';
-    els.aiPromptText.textContent = buildAiPrompt(lang);
+    const lang = normalizePromptLang(ui && ui.promptLang);
+    const kind = ui && ui.promptKind === 'quiz' ? 'quiz' : 'cards';
+    els.aiPromptText.textContent = buildAiPrompt(lang, kind);
     els.formatExample.textContent = JSON.stringify(buildFormatExample(), null, 2);
     $$('[data-lubi-prompt-lang]').forEach(function (button) {
       button.classList.toggle('is-active', button.getAttribute('data-lubi-prompt-lang') === lang);
     });
+    $$('[data-lubi-prompt-kind]').forEach(function (button) {
+      button.classList.toggle('is-active', button.getAttribute('data-lubi-prompt-kind') === kind);
+    });
   }
 
   function copyPrompt() {
-    const text = buildAiPrompt(ui.promptLang === 'en' ? 'en' : 'de');
+    const text = buildAiPrompt(ui.promptLang, ui.promptKind === 'quiz' ? 'quiz' : 'cards');
     try {
       UI.copyText(text).then(function (ok) {
         if (!ok && els.aiPromptText) ok = UI.copyFromElement(els.aiPromptText);
@@ -2402,9 +2804,12 @@
   /* ======================================================================
      Konto & Cloud-Sync (Supabase)
      ====================================================================== */
-  const CLOUD_PUSH_DELAY = 6000;
+  const CLOUD_PUSH_DELAY = 1500;
+  const CLOUD_POLL_INTERVAL = 15000;
   let cloudPushTimer = null;
   let cloudSyncing = false;
+  let cloudSyncQueued = false;
+  let cloudPollTimer = null;
   let cloudProvidersLoaded = false;
   let cloudPushed = {};
 
@@ -2417,10 +2822,24 @@
     }, CLOUD_PUSH_DELAY);
   }
 
+  // Holt bei jeder Gelegenheit den neuesten Cloud-Stand, damit Änderungen von
+  // anderen Geräten automatisch (ohne Klick) ankommen.
+  function scheduleCloudPoll() {
+    if (cloudPollTimer) clearInterval(cloudPollTimer);
+    cloudPollTimer = setInterval(function () {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (!navigator.onLine) return;
+      syncCloud('full', true);
+    }, CLOUD_POLL_INTERVAL);
+  }
+
   function cloudErrorText(err) {
     const code = CLOUD && CLOUD.errorCode ? CLOUD.errorCode(err) : 'AUTH_FAILED';
     const keys = {
       INVALID_CREDENTIALS: 'accountWrongCredentials',
+      USERNAME_TAKEN: 'accountUsernameTaken',
+      USERNAME_INVALID: 'accountUsernameInvalid',
+      BAD_INPUT: 'accountError',
       EMAIL_NOT_CONFIRMED: 'accountEmailNotConfirmed',
       ALREADY_REGISTERED: 'accountAlreadyRegistered',
       PASSWORD_SHORT: 'accountPasswordShort',
@@ -2440,13 +2859,22 @@
   function updateAccountButton() {
     if (!els.accountBtn || !CLOUD) return;
     const user = CLOUD.getUser();
-    const signedIn = !!user;
+    const signedIn = !!(user && (user.email || user.username));
+    const email = user ? (user.username || user.email || '') : '';
     els.accountBtn.classList.toggle('is-connected', signedIn);
     if (els.accountDot) els.accountDot.hidden = !signedIn;
-    const email = user && user.email ? user.email : '';
     const label = signedIn ? t('accountSignedInAs', { email: email }) : t('account');
     els.accountBtn.setAttribute('aria-label', label);
     els.accountBtn.setAttribute('title', label);
+  }
+
+  function tempRemainingText() {
+    if (!CLOUD || !CLOUD.getTempExpiresAt) return '';
+    const left = CLOUD.getTempExpiresAt() - Date.now();
+    if (left <= 0) return t('accountTempExpired');
+    const hours = Math.floor(left / 3600000);
+    const minutes = Math.max(1, Math.ceil((left % 3600000) / 60000));
+    return t('accountTempRemaining', { hours: hours, minutes: minutes });
   }
 
   function cloudLastSyncText() {
@@ -2483,6 +2911,13 @@
     renderCloudModal();
   }
 
+  function setCloudKind(kind) {
+    ui.cloudKind = kind === 'temp' ? 'temp' : 'email';
+    ui.cloudError = '';
+    ui.cloudStatus = '';
+    renderCloudModal();
+  }
+
   function renderCloudModal() {
     if (!els.cloudSetupPane) return;
     const configured = !!(CLOUD && CLOUD.isConfigured());
@@ -2512,22 +2947,36 @@
     }
 
     if (!user) {
+      const temp = ui.cloudKind === 'temp';
+      if (els.cloudEmailField) els.cloudEmailField.hidden = temp;
+      if (els.cloudUsernameField) els.cloudUsernameField.hidden = !temp;
+      $$('[data-cloud-kind]').forEach(function (button) {
+        button.classList.toggle('is-active', button.getAttribute('data-cloud-kind') === ui.cloudKind);
+      });
       if (els.cloudOAuth) {
         const providers = CLOUD && CLOUD.getEnabledProviders ? CLOUD.getEnabledProviders() : [];
-        els.cloudOAuth.hidden = !providers.length;
+        els.cloudOAuth.hidden = temp || !providers.length;
         $$('[data-oauth-provider]', els.cloudOAuth).forEach(function (button) {
-          button.hidden = providers.indexOf(button.getAttribute('data-oauth-provider')) === -1;
+          button.hidden = temp || providers.indexOf(button.getAttribute('data-oauth-provider')) === -1;
         });
       }
       $$('[data-cloud-tab]').forEach(function (button) {
         button.classList.toggle('is-active', button.getAttribute('data-cloud-tab') === ui.cloudTab);
       });
-      if (els.cloudPasswordHint) els.cloudPasswordHint.hidden = ui.cloudTab !== 'register';
+      if (els.cloudPasswordHint) {
+        els.cloudPasswordHint.hidden = ui.cloudTab !== 'register';
+        els.cloudPasswordHint.textContent = temp ? t('accountTempPasswordHint') : t('accountPasswordHint');
+      }
+      if (els.cloudAuthNote) {
+        els.cloudAuthNote.textContent = temp ? t('accountTempNote') : t('accountMergeNote');
+      }
       if (els.cloudAuthSubmit) {
         els.cloudAuthSubmit.disabled = ui.cloudBusy;
         els.cloudAuthSubmit.textContent = ui.cloudBusy
           ? t('accountPleaseWait')
-          : t(ui.cloudTab === 'register' ? 'accountRegisterBtn' : 'accountLoginBtn');
+          : (temp
+            ? t(ui.cloudTab === 'register' ? 'accountTempCreateBtn' : 'accountLoginBtn')
+            : t(ui.cloudTab === 'register' ? 'accountRegisterBtn' : 'accountLoginBtn'));
       }
       if (els.cloudAuthError) {
         els.cloudAuthError.hidden = !ui.cloudError && !ui.cloudStatus;
@@ -2537,20 +2986,27 @@
       return;
     }
 
-    if (els.cloudAccountEmail) els.cloudAccountEmail.textContent = user.email || '';
+    const tempAccount = !!(user.temp || (CLOUD && CLOUD.isTemp && CLOUD.isTemp()));
+    if (els.cloudAccountEmail) els.cloudAccountEmail.textContent = user.username || user.email || '';
     if (els.cloudAvatar) {
-      const letter = String(user.email || 'L').trim().charAt(0).toUpperCase() || 'L';
+      const letter = String(user.username || user.email || 'L').trim().charAt(0).toUpperCase() || 'L';
       els.cloudAvatar.textContent = letter;
     }
+    if (els.cloudTempInfo) {
+      els.cloudTempInfo.hidden = !tempAccount;
+      els.cloudTempInfo.textContent = tempAccount
+        ? t('accountTempSignedIn', { time: tempRemainingText() })
+        : '';
+    }
     if (els.cloudStatus) {
-      els.cloudStatus.textContent = ui.cloudBusy
+      els.cloudStatus.textContent = ui.cloudBusy || cloudSyncing
         ? t('accountSyncing')
         : (ui.cloudStatus || ui.cloudError || cloudLastSyncText());
       els.cloudStatus.classList.toggle('is-error', !!ui.cloudError);
     }
     if (els.cloudSyncBtn) {
-      els.cloudSyncBtn.disabled = ui.cloudBusy;
-      els.cloudSyncBtn.textContent = ui.cloudBusy ? t('accountSyncing') : t('accountSyncNow');
+      els.cloudSyncBtn.disabled = ui.cloudBusy || cloudSyncing;
+      els.cloudSyncBtn.textContent = ui.cloudBusy || cloudSyncing ? t('accountSyncing') : t('accountSyncNow');
     }
     if (els.cloudSignOutBtn) els.cloudSignOutBtn.disabled = ui.cloudBusy;
   }
@@ -2558,10 +3014,12 @@
   async function handleCloudAuth(event) {
     if (event) event.preventDefault();
     if (!CLOUD || ui.cloudBusy) return;
-    const email = els.cloudEmailInput.value.trim();
+    const temp = ui.cloudKind === 'temp';
+    const username = els.cloudUsernameInput ? els.cloudUsernameInput.value.trim() : '';
+    const email = els.cloudEmailInput ? els.cloudEmailInput.value.trim() : '';
     const password = els.cloudPasswordInput.value;
-    if (!email || !password) {
-      ui.cloudError = t('accountMissingFields');
+    if (temp ? (!username || !password) : (!email || !password)) {
+      ui.cloudError = t(temp ? 'accountTempMissingFields' : 'accountMissingFields');
       ui.cloudStatus = '';
       renderCloudModal();
       return;
@@ -2572,14 +3030,27 @@
       renderCloudModal();
       return;
     }
+    if (temp && ui.cloudTab === 'register' && !/^[A-Za-z0-9_.-]{3,24}$/.test(username)) {
+      ui.cloudError = t('accountUsernameInvalid');
+      ui.cloudStatus = '';
+      renderCloudModal();
+      return;
+    }
     ui.cloudBusy = true;
     ui.cloudError = '';
     ui.cloudStatus = '';
     renderCloudModal();
     try {
-      const result = ui.cloudTab === 'register'
-        ? await CLOUD.signUp(email, password)
-        : await CLOUD.signIn(email, password);
+      let result;
+      if (temp) {
+        result = ui.cloudTab === 'register'
+          ? await CLOUD.signUpTemp(username, password)
+          : await CLOUD.signInTemp(username, password);
+      } else {
+        result = ui.cloudTab === 'register'
+          ? await CLOUD.signUp(email, password)
+          : await CLOUD.signIn(email, password);
+      }
       cloudPushed = {};
       if (result && result.needsConfirmation) {
         ui.cloudTab = 'login';
@@ -2587,7 +3058,7 @@
         return;
       }
       els.cloudPasswordInput.value = '';
-      ui.cloudStatus = t('accountLoginSuccess');
+      ui.cloudStatus = t(temp && ui.cloudTab === 'register' ? 'accountTempCreated' : 'accountLoginSuccess');
       updateAccountButton();
       renderCloudModal();
       await syncCloud('full', true);
@@ -2666,6 +3137,11 @@
     $$('[data-cloud-tab]').forEach(function (button) {
       button.addEventListener('click', function () {
         setCloudTab(button.getAttribute('data-cloud-tab'));
+      });
+    });
+    $$('[data-cloud-kind]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        setCloudKind(button.getAttribute('data-cloud-kind'));
       });
     });
     if (els.cloudAuthForm) els.cloudAuthForm.addEventListener('submit', handleCloudAuth);
@@ -2884,13 +3360,19 @@
       if (!silent) UI.toast(t('accountSignInFirst'), 'info');
       return null;
     }
-    if (cloudSyncing) return null;
+    if (cloudSyncing) {
+      // Laeuft schon ein Sync, nach dessen Ende noch einmal komplett abgleichen.
+      if (mode === 'full') cloudSyncQueued = true;
+      if (!silent) UI.toast(t('accountSyncing'), 'info');
+      return null;
+    }
     if (mode === 'full' && ui.editor && ui.editor.dirty) {
       if (!silent) UI.toast(t('accountSaveFirst'), 'info');
       return null;
     }
 
     cloudSyncing = true;
+    cloudSyncQueued = false;
     ui.cloudError = '';
     if (document.getElementById('cloudModal') && document.getElementById('cloudModal').classList.contains('is-open')) {
       renderCloudModal();
@@ -2914,6 +3396,7 @@
         cloudPushed['tomb:' + id] = Number(state.deletedDecks[id]) || 0;
       });
       CLOUD.setLastSync(Date.now());
+      if (ui.cloudError) ui.cloudError = '';
       ui.cloudStatus = t(state.decks.length === 1 ? 'accountSyncDoneOne' : 'accountSyncDone', { count: state.decks.length });
       if (result.changed) refreshAfterCloudChange();
       if (!silent) UI.toast(ui.cloudStatus, 'success');
@@ -2928,6 +3411,10 @@
       updateAccountButton();
       if (document.getElementById('cloudModal') && document.getElementById('cloudModal').classList.contains('is-open')) {
         renderCloudModal();
+      }
+      if (cloudSyncQueued) {
+        cloudSyncQueued = false;
+        setTimeout(function () { syncCloud('full', true); }, 400);
       }
     }
   }
@@ -3250,6 +3737,9 @@
         case 'delete-deck': deleteCurrentDeck(); break;
         case 'install-app': requestInstall(); break;
         case 'toggle-theme': toggleTheme(); break;
+        case 'theme-auto': selectTheme('auto'); break;
+        case 'theme-light': selectTheme('light'); break;
+        case 'theme-dark': selectTheme('dark'); break;
       }
     });
 
@@ -3313,6 +3803,13 @@
       ui.testSettings.count = els.testCount.value;
     });
     els.testDeckList.addEventListener('change', handleDeckCheckChange);
+    if (els.testQuizOptions) {
+      els.testQuizOptions.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-quiz-index]');
+        if (!button) return;
+        answerQuiz(parseInt(button.getAttribute('data-quiz-index'), 10));
+      });
+    }
     els.testAnswerForm.addEventListener('submit', function (event) {
       event.preventDefault();
       submitTestAnswer(els.testAnswerInput.value, false);

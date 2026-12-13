@@ -1,0 +1,453 @@
+/* Minimal-Flaechen sofort setzen (vor allen anderen Regeln). */
+html[data-theme="dark"] .modal .cloud-oauth__btn { background: #221e20; }
+html[data-theme="dark"] .modal .tabs .tab.is-active { background: #2b2628; }
+html[data-theme="dark"] .modal .input { background: #221e20; }
+html[data-theme="dark"] .modal .cloud-oauth__divider::before,
+html[data-theme="dark"] .modal .cloud-oauth__divider::after { background: rgba(255, 232, 214, 0.14); }
+html[data-theme="dark"] .modal { background: #1b1819; }
+html[data-theme="dark"] .cloud-account__avatar { background: #2b2628; }
+
+/* ==========================================================================
+   Dark theme (komplett neu)
+   Wird ueber html[data-theme="dark"] gesteuert (Setzung im <head>).
+   Letzter Block der Datei, damit er die hellen Regeln ueberschreibt.
+   ========================================================================== */
+
+/* Konto / Cloud zuerst, mit hoeherer Spezifitaet als die hellen Regeln. */
+html[data-theme="dark"] .modal .cloud-oauth { display: grid; }
+html[data-theme="dark"] .modal .cloud-oauth__btn {
+  background: #221e20;
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+html[data-theme="dark"] .modal .cloud-oauth__btn:hover { background: #2b2628; }
+html[data-theme="dark"] .modal .cloud-oauth__divider { color: var(--muted); }
+html[data-theme="dark"] .modal .cloud-oauth__divider::before,
+html[data-theme="dark"] .modal .cloud-oauth__divider::after { background: var(--line-strong); }
+html[data-theme="dark"] .modal .tabs .tab { background: transparent; color: var(--muted); }
+html[data-theme="dark"] .modal .tabs .tab.is-active {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+html[data-theme="dark"] .modal .input {
+  background: #221e20;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+html[data-theme="dark"] .modal .input:focus { border-color: var(--green); background: #2b2628; }
+html[data-theme="dark"] .modal .option-card__hint { color: var(--muted); }
+html[data-theme="dark"] .modal .cloud-link { color: var(--green); }
+html[data-theme="dark"] .cloud-account__avatar { background: var(--surface-3); color: var(--green); }
+html[data-theme="dark"] .cloud-sql { background: #0d0b0c; border: 1px solid var(--line); color: #f1dcc8; }
+html[data-theme="dark"] .account-dot { box-shadow: 0 0 0 2px var(--surface); }
+/* Die Variablen gelten fuer <html> UND fuer .lubi-app. Der zweite Selektor
+   ist wichtiger als das helle .lubi-app-Set aus dem Mobil-Teil von
+   styles.css und gewinnt deshalb unabhaengig von der Reihenfolge. */
+html[data-theme="dark"],
+html[data-theme="dark"] .lubi-app {
+  color-scheme: dark;
+
+  /* Flaechen: warmes Anthrazit, sauber gestuft */
+  --bg: #121012;
+  --bg-deep: #0b0a0b;
+  --surface: #1b1819;
+  --surface-2: #221e20;
+  --surface-3: #2b2628;
+  --line: rgba(255, 232, 214, 0.09);
+  --line-strong: rgba(255, 232, 214, 0.18);
+
+  /* Text */
+  --ink: #f2eae2;
+  --ink-soft: #cfc2b7;
+  --muted: #a89b91;
+
+  /* Akzent: Orange bleibt, aber gedeckter und leichter lesbar */
+  --green: #f08a4b;
+  --green-dark: #ffa268;
+  --green-soft: rgba(240, 138, 75, 0.14);
+  --lime: #ffb877;
+  --lime-soft: rgba(255, 184, 119, 0.13);
+  --coral: #f4735a;
+  --coral-soft: rgba(244, 115, 90, 0.13);
+  --yellow: #f6c26b;
+  --blue: #c89d7a;
+  --danger: #f2807a;
+  --danger-soft: rgba(242, 128, 122, 0.13);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 14px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.5);
+
+  scrollbar-color: #3d3538 #121012;
+}
+
+html[data-theme="dark"] body,
+html[data-theme="dark"] .lubi-app body {
+  background-color: var(--bg) !important;
+}
+
+html[data-theme="dark"] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(60rem 34rem at 12% -12%, rgba(240, 138, 75, 0.10), transparent 70%),
+    radial-gradient(46rem 30rem at 108% 108%, rgba(140, 120, 255, 0.05), transparent 70%);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] ::selection { background: rgba(240, 138, 75, 0.4); color: #fff; }
+html[data-theme="dark"] * { scrollbar-color: #3d3538 #121012; }
+
+/* ---- App-Grund --------------------------------------------------------- */
+/* (Flaechen kommen direkt aus dem Variablen-Block oben. Eine Zuweisung wie
+   --surface: var(--surface) waere ein Zyklus und macht die Farbe ungueltig.) */
+
+/* ---- Kopfzeile --------------------------------------------------------- */
+html[data-theme="dark"] .lubi-app .site-header {
+  background: rgba(18, 16, 18, 0.82);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  box-shadow: none;
+}
+html[data-theme="dark"] .lubi-app .site-header .brand__name { color: var(--ink); }
+html[data-theme="dark"] .lubi-app .site-header .brand__tagline { color: var(--muted); }
+
+/* ---- Suchleisten, Felder, Auswahl ------------------------------------- */
+html[data-theme="dark"] .lubi-app .search,
+html[data-theme="dark"] .lubi-app .main-search,
+html[data-theme="dark"] .lubi-app .lang-select__input {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-theme="dark"] .lubi-app .search input,
+html[data-theme="dark"] .lubi-app .input,
+html[data-theme="dark"] .lubi-app .textarea,
+html[data-theme="dark"] .lubi-app select,
+html[data-theme="dark"] .lubi-app .main-search input,
+html[data-theme="dark"] .lubi-app .lang-select__input {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+  color: var(--ink);
+}
+html[data-theme="dark"] .lubi-app .search input::placeholder,
+html[data-theme="dark"] .lubi-app .textarea::placeholder,
+html[data-theme="dark"] .lubi-app .main-search input::placeholder { color: var(--muted); }
+html[data-theme="dark"] .lubi-app .search input:focus,
+html[data-theme="dark"] .lubi-app .input:focus,
+html[data-theme="dark"] .lubi-app .textarea:focus,
+html[data-theme="dark"] .lubi-app .main-search input:focus {
+  border-color: var(--green) !important;
+  background: var(--surface-3) !important;
+  box-shadow: 0 0 0 3px rgba(240, 138, 75, 0.16);
+}
+html[data-theme="dark"] .lubi-app .lang-select__input option { background: var(--surface-2); color: var(--ink); }
+
+/* ---- Navigation / Segmente -------------------------------------------- */
+html[data-theme="dark"] .lubi-app .nav-link:not(.is-active) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+html[data-theme="dark"] .lubi-app .nav-link:not(.is-active):hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+html[data-theme="dark"] .lubi-app .nav-link.is-active {
+  background: var(--green);
+  color: #17110c;
+  box-shadow: 0 4px 14px rgba(240, 138, 75, 0.25);
+}
+html[data-theme="dark"] .lubi-app .main-nav {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+html[data-theme="dark"] .lubi-app .segmented {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+html[data-theme="dark"] .lubi-app .segmented__btn { color: var(--muted); background: transparent; }
+html[data-theme="dark"] .lubi-app .segmented__btn.is-active {
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+html[data-theme="dark"] .lubi-app .tab {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+}
+html[data-theme="dark"] .lubi-app .tab.is-active {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+/* ---- Buttons ---------------------------------------------------------- */
+html[data-theme="dark"] .lubi-app .btn {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  border-color: var(--btn-border);
+  box-shadow: none;
+}
+html[data-theme="dark"] .lubi-app .btn--primary,
+html[data-theme="dark"] .lubi-app .btn--success {
+  --btn-bg: var(--green);
+  --btn-fg: #17110c;
+  box-shadow: 0 6px 18px rgba(240, 138, 75, 0.22);
+}
+html[data-theme="dark"] .lubi-app .btn--primary:hover,
+html[data-theme="dark"] .lubi-app .btn--success:hover {
+  --btn-bg: var(--green-dark);
+  box-shadow: 0 8px 22px rgba(240, 138, 75, 0.28);
+}
+html[data-theme="dark"] .lubi-app .btn--ghost {
+  --btn-bg: transparent;
+  --btn-border: var(--line-strong);
+  --btn-fg: var(--ink);
+  background: transparent;
+}
+html[data-theme="dark"] .lubi-app .btn--ghost:hover {
+  --btn-bg: var(--surface-2);
+  --btn-border: var(--green);
+}
+html[data-theme="dark"] .lubi-app .btn--soft {
+  --btn-bg: var(--surface-2);
+  --btn-border: var(--line);
+  --btn-fg: var(--ink);
+  box-shadow: none;
+}
+html[data-theme="dark"] .lubi-app .btn--soft:hover { --btn-bg: var(--surface-3); }
+html[data-theme="dark"] .lubi-app .btn--dark {
+  --btn-bg: #f2e8dd;
+  --btn-fg: #17110c;
+}
+html[data-theme="dark"] .lubi-app .btn--dark:hover { --btn-bg: #fff6ec; }
+html[data-theme="dark"] .lubi-app .btn--lime { --btn-bg: #f2a15f; --btn-fg: #1a1109; }
+html[data-theme="dark"] .lubi-app .btn--lime:hover { --btn-bg: #ffb877; }
+html[data-theme="dark"] .lubi-app .btn--danger { --btn-bg: var(--danger); --btn-fg: #1d0d0b; }
+html[data-theme="dark"] .lubi-app .btn--danger:hover { --btn-bg: #ff9b95; }
+html[data-theme="dark"] .lubi-app .btn--danger-soft {
+  --btn-bg: var(--danger-soft);
+  --btn-fg: var(--danger);
+  --btn-border: rgba(242, 128, 122, 0.28);
+}
+html[data-theme="dark"] .lubi-app .icon-btn { color: var(--muted); }
+html[data-theme="dark"] .lubi-app .icon-btn:hover { background: var(--surface-3); color: var(--ink); }
+
+html[data-theme="dark"] .lubi-app .deck-card__actions .btn {
+  --btn-bg: var(--surface-2);
+  --btn-border: var(--line);
+  --btn-fg: var(--ink);
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: none;
+}
+html[data-theme="dark"] .lubi-app .deck-card__actions .btn:hover { background: var(--surface-3); color: var(--ink); }
+html[data-theme="dark"] .lubi-app .deck-card__actions .btn:first-child {
+  background: #f2e8dd;
+  border-color: #f2e8dd;
+  color: #17110c;
+}
+html[data-theme="dark"] .lubi-app .deck-card__actions .btn:first-child:hover { background: #fff6ec; color: #17110c; }
+
+/* ---- Karten-Pakete ---------------------------------------------------- */
+html[data-theme="dark"] .lubi-app .deck-card {
+  background: #1b1819 !important;
+  background-color: #1b1819 !important;
+  background-image: none !important;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+html[data-theme="dark"] .lubi-app .deck-card:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+html[data-theme="dark"] .lubi-app .deck-card::after {
+  background: radial-gradient(circle, color-mix(in srgb, var(--deck-color) 16%, transparent), transparent 72%);
+}
+html[data-theme="dark"] .lubi-app .deck-card h3 { color: var(--ink); }
+html[data-theme="dark"] .lubi-app .deck-card__meta { color: var(--muted); }
+html[data-theme="dark"] .lubi-app .deck-card__icon { box-shadow: none; filter: saturate(0.9); }
+html[data-theme="dark"] .lubi-app .progress-track { background: var(--surface-3); }
+html[data-theme="dark"] .lubi-app .progress-track__bar {
+  box-shadow: none;
+  filter: saturate(0.85);
+}
+
+/* ---- Panels / Kacheln ------------------------------------------------- */
+html[data-theme="dark"] .lubi-app .stat-card {
+  background: var(--surface);
+  background-image: none;
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+html[data-theme="dark"] .lubi-app .stat-card__icon,
+html[data-theme="dark"] .lubi-app .stat-card:nth-child(2) .stat-card__icon,
+html[data-theme="dark"] .lubi-app .stat-card:nth-child(3) .stat-card__icon,
+html[data-theme="dark"] .lubi-app .stat-card:nth-child(4) .stat-card__icon {
+  background: var(--surface-3);
+  color: var(--green);
+}
+html[data-theme="dark"] .lubi-app .stat-card__value,
+html[data-theme="dark"] .lubi-app .stat-card strong { color: var(--ink); }
+
+html[data-theme="dark"] .lubi-app .study-setup,
+html[data-theme="dark"] .lubi-app .test-setup,
+html[data-theme="dark"] .lubi-app .panel,
+html[data-theme="dark"] .lubi-app .how-it-works,
+html[data-theme="dark"] .lubi-app .how-card,
+html[data-theme="dark"] .lubi-app .backup-bar,
+html[data-theme="dark"] .lubi-app .install-banner,
+html[data-theme="dark"] .lubi-app .option-card {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+/* Der "In drei Schritten"-Block war hell auf dunkel gedacht. Im Dark Mode
+   kippen --ink/--surface ihre Bedeutung, deshalb hier feste Farben. */
+html[data-theme="dark"] .lubi-app .how-it-works { color: var(--ink); }
+html[data-theme="dark"] .lubi-app .how-it-works__head p { color: var(--muted); }
+html[data-theme="dark"] .lubi-app .how-card h3 { color: var(--ink); }
+html[data-theme="dark"] .lubi-app .how-card p { color: var(--muted); }
+html[data-theme="dark"] .lubi-app .how-card__num { background: var(--green); color: #1a1109; }
+html[data-theme="dark"] .lubi-app .empty-state { background: var(--surface-2); border-color: var(--line-strong); }
+html[data-theme="dark"] .lubi-app .empty-state p { color: var(--muted); }
+html[data-theme="dark"] .lubi-app .deck-check:hover { background: var(--surface-2); }
+
+/* Beispiel-Karten im Hero: die vordere Karte bleibt bewusst hell. */
+html[data-theme="dark"] .lubi-app .stack-card--back { color: #2a150c; }
+html[data-theme="dark"] .lubi-app .stack-card--mid { color: #2a150c; }
+html[data-theme="dark"] .lubi-app .stack-card--front { color: #24170f; }
+html[data-theme="dark"] .lubi-app .stack-card--front .mini-label { color: #7a6458; }
+html[data-theme="dark"] .lubi-app .stack-card--front .mini-answer { color: #a8471a; }
+html[data-theme="dark"] .lubi-app .stack-card--front .mini-divider { background: rgba(38, 23, 15, 0.22); }
+html[data-theme="dark"] .lubi-app .stack-card--front .mini-badge { background: rgba(185, 81, 27, 0.15); color: #7d3210; }
+html[data-theme="dark"] .lubi-app .floating-chip--3 { background: var(--ink); color: #1a1109; border-color: var(--ink); }
+html[data-theme="dark"] .lubi-app .option-card.is-selected,
+html[data-theme="dark"] .lubi-app .deck-check.is-selected {
+  border-color: rgba(240, 138, 75, 0.55);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px rgba(240, 138, 75, 0.25);
+}
+html[data-theme="dark"] .lubi-app .backup-bar__icon { background: var(--surface-3); color: var(--green); }
+html[data-theme="dark"] .lubi-app .install-banner__icon { background: var(--surface-3); color: var(--green); }
+
+/* ---- Lernkarte (bewusst hell: Fokus-Flaeche) -------------------------- */
+html[data-theme="dark"] .lubi-app .flashcard {
+  background: #f6efe6;
+  border-color: #3a2c21;
+  color: #24170f;
+  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] .lubi-app .flashcard .card-text,
+html[data-theme="dark"] .lubi-app .flashcard .card-text--question { color: #24170f; }
+html[data-theme="dark"] .lubi-app .flashcard .card-text--answer { color: #b0501b; }
+html[data-theme="dark"] .lubi-app .flashcard .card-lang { background: rgba(185, 81, 27, 0.13); color: #8c3a10; }
+html[data-theme="dark"] .lubi-app .flashcard .btn { --btn-fg: #24170f; }
+html[data-theme="dark"] .lubi-app .flashcard .card-hint { color: #8a7566; }
+
+/* ---- Modals / Dialoge ------------------------------------------------- */
+html[data-theme="dark"] .modal-backdrop {
+  background: rgba(6, 4, 4, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+html[data-theme="dark"] .lubi-app .modal,
+html[data-theme="dark"] .modal,
+html[data-theme="dark"] .lubi-dialog {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+}
+html[data-theme="dark"] .modal__title,
+html[data-theme="dark"] .lubi-dialog__title { color: var(--ink); }
+html[data-theme="dark"] .modal__text,
+html[data-theme="dark"] .lubi-dialog__text { color: var(--muted); }
+html[data-theme="dark"] .modal__close { background: var(--surface-2); color: var(--muted); }
+html[data-theme="dark"] .modal__close:hover { background: var(--surface-3); color: var(--ink); }
+html[data-theme="dark"] .lubi-dialog .btn--ghost { color: var(--ink); border-color: var(--line-strong); background: transparent; }
+html[data-theme="dark"] .format-box { background: var(--surface-2); border-color: var(--line); color: var(--ink-soft); }
+html[data-theme="dark"] .format-box pre { background: #0d0b0c; border: 1px solid var(--line); color: #f1dcc8; }
+html[data-theme="dark"] .prompt-box { border-color: var(--line); background: var(--surface-2); }
+html[data-theme="dark"] .ai-hero { background: var(--surface-2); color: var(--ink); }
+html[data-theme="dark"] .ai-hero span { color: var(--muted); }
+html[data-theme="dark"] .ai-hero__icon { background: var(--green); color: #1a1109; }
+html[data-theme="dark"] .ai-step b { background: var(--surface-3); color: var(--green); }
+html[data-theme="dark"] .lubi-app .badge--lime,
+html[data-theme="dark"] .lubi-app .badge--green { background: rgba(240, 138, 75, 0.16); color: #ffc08a; }
+html[data-theme="dark"] .lubi-app .badge--coral { background: rgba(244, 115, 90, 0.16); color: #ffb4a3; }
+html[data-theme="dark"] .import-dropzone { background: var(--surface-2); border-color: var(--line-strong); }
+html[data-theme="dark"] .error-box { border-color: rgba(242, 128, 122, 0.32); color: #ffb8b3; }
+html[data-theme="dark"] .lubi-toast { background: #2b2527; border: 1px solid var(--line-strong); color: var(--ink); box-shadow: var(--shadow-md); }
+html[data-theme="dark"] .lubi-toast__mark,
+html[data-theme="dark"] .toast__mark,
+html[data-theme="dark"] .lubi-toast--info .lubi-toast__mark { background: #ffc98f; color: #1a1109; }
+html[data-theme="dark"] .lubi-toast--error .lubi-toast__mark { background: var(--coral); color: #1f0b09; }
+
+/* ---- Konto / Cloud --------------------------------------------------- */
+html[data-theme="dark"] .lubi-app .cloud-oauth__btn { --btn-bg: var(--surface-2); --btn-border: var(--line-strong); --btn-fg: var(--ink); }
+html[data-theme="dark"] .lubi-app .cloud-oauth__btn:hover { --btn-bg: var(--surface-3); }
+html[data-theme="dark"] .cloud-account__avatar { background: var(--surface-3); color: var(--green); }
+html[data-theme="dark"] .cloud-sql { background: #0d0b0c; border: 1px solid var(--line); color: #f1dcc8; }
+html[data-theme="dark"] .cloud-link { color: var(--green); }
+html[data-theme="dark"] .account-dot { box-shadow: 0 0 0 2px var(--surface); }
+
+/* ---- Editor ----------------------------------------------------------- */
+html[data-theme="dark"] .editor-page .deck-list-item,
+html[data-theme="dark"] .editor-welcome__card,
+html[data-theme="dark"] .editor-page .editor-side__panel,
+html[data-theme="dark"] .editor-page .panel,
+html[data-theme="dark"] .lubi-app .card-editor-row textarea {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-theme="dark"] .editor-page .deck-list-item.is-active {
+  background: var(--surface-2);
+  border-color: rgba(240, 138, 75, 0.45);
+}
+html[data-theme="dark"] .lubi-app .card-editor-row textarea:focus {
+  background: var(--surface-2);
+  border-color: var(--green);
+}
+
+/* ---- Fusszeile / mobile Leiste ---------------------------------------- */
+html[data-theme="dark"] .lubi-app .mobile-nav {
+  background: rgba(18, 16, 18, 0.94);
+  border-top: 1px solid var(--line);
+}
+html[data-theme="dark"] .lubi-app .mobile-nav__item { color: var(--muted); }
+html[data-theme="dark"] .lubi-app .mobile-nav__item.is-active { background: var(--surface-3); color: var(--green); }
+html[data-theme="dark"] .lubi-app .site-footer { background: var(--bg-deep); border-top: 1px solid var(--line); }
+html[data-theme="dark"] .lubi-app .site-footer__inner { color: var(--muted); }
+
+/* ---- Theme-Knopf ------------------------------------------------------ */
+.theme-toggle {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.theme-toggle > svg {
+  grid-area: 1 / 1;
+  transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
+}
+.theme-toggle .icon-sun,
+.theme-toggle .icon-moon,
+.theme-toggle .icon-auto { display: block; }
+html[data-theme="dark"] .theme-toggle .icon-sun { display: none; }
+html[data-theme="dark"] .theme-toggle .icon-moon { display: block; }
+.theme-toggle .icon-auto { display: none; }
+.theme-toggle[data-theme-choice="auto"] .icon-sun,
+.theme-toggle[data-theme-choice="auto"] .icon-moon { display: none; }
+.theme-toggle[data-theme-choice="auto"] .icon-auto { display: block; color: var(--green); }
+html[data-theme="dark"] .theme-toggle[data-theme-choice="auto"] .icon-auto { color: var(--green); }
+
+/* Quiz + account additions */
+html[data-theme="dark"] .quiz-option { background: var(--surface); color: var(--ink); }
+html[data-theme="dark"] .quiz-option:hover { background: var(--green-soft); border-color: var(--green); }
+html[data-theme="dark"] .quiz-option__key { background: var(--green); color: #1a1109; }
+html[data-theme="dark"] .cloud-temp-note { color: var(--muted); }

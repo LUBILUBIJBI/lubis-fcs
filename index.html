@@ -23,7 +23,8 @@
     /* Design sofort setzen (vor dem ersten Zeichnen), damit nichts aufblitzt. */
     (function () {
       try {
-        var choice = localStorage.getItem('lubi.theme') || 'auto';
+        var stored = localStorage.getItem('lubi.theme');
+        var choice = (stored === 'auto' || stored === 'light' || stored === 'dark') ? stored : 'light';
         var dark = choice === 'dark' ||
           (choice === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
@@ -36,7 +37,8 @@
        darf die Handy-Leiste auf dem PC nicht unten auftauchen. */
     @media (min-width: 861px) { .mobile-nav { display: none !important; } }
   </style>
-  <link rel="stylesheet" href="assets/styles.css?v=18">
+  <link rel="stylesheet" href="assets/styles.css?v=28">
+  <link rel="stylesheet" href="assets/theme-dark.css?v=28">
 </head>
 <body class="lubi-app">
   <header class="site-header">
@@ -55,10 +57,18 @@
       </nav>
 
       <div class="header-actions">
-        <button class="btn btn--ghost theme-toggle" type="button" id="themeToggleBtn" data-lubi-action="toggle-theme" aria-label="Design wechseln" title="Design wechseln">
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/></svg>
-        </button>
+        <div class="theme-switch" id="themeSwitch" role="radiogroup" aria-label="Design" data-choice="auto">
+          <span class="theme-switch__thumb" aria-hidden="true"></span>
+          <button class="theme-switch__btn" type="button" role="radio" aria-checked="true" data-theme-value="auto" data-lubi-action="theme-auto" aria-label="Automatisch" title="Automatisch">
+            <svg class="icon-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.4a8.6 8.6 0 1 0 8.6 8.6"/><path d="M12 12v8.6"/><path d="M12 3.4V12h8.6"/></svg>
+          </button>
+          <button class="theme-switch__btn" type="button" role="radio" aria-checked="false" data-theme-value="light" data-lubi-action="theme-light" aria-label="Hell" title="Hell">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/></svg>
+          </button>
+          <button class="theme-switch__btn" type="button" role="radio" aria-checked="false" data-theme-value="dark" data-lubi-action="theme-dark" aria-label="Dunkel" title="Dunkel">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"/></svg>
+          </button>
+        </div>
         <div class="lang-select">
           <label class="sr-only" for="uiLangSelect" data-i18n="uiLanguage">Sprache</label>
           <select id="uiLangSelect" class="lang-select__input" data-lubi-action="set-lang" aria-label="Sprache">
@@ -454,6 +464,9 @@
                 </button>
               </div>
             </div>
+            <div class="test-quiz" id="testQuiz" hidden>
+              <div class="quiz-options" id="testQuizOptions"></div>
+            </div>
             <form id="testAnswerForm" autocomplete="off">
               <div class="answer-form">
                 <input type="text" id="testAnswerInput" data-i18n-placeholder="answerPlaceholder" placeholder="Deine Antwort …" autocomplete="off" spellcheck="false">
@@ -652,9 +665,26 @@
           <span class="ai-step"><b>3</b><span data-i18n="aiStep3">JSON hier importieren</span></span>
         </div>
 
-        <div class="tabs" style="margin-top:16px">
+        <div class="segmented prompt-kind" id="promptKind" role="tablist" aria-label="Prompt-Typ">
+          <button class="segmented__btn is-active" type="button" role="tab" data-lubi-prompt-kind="cards" data-i18n="promptKindCards">Lernkarten</button>
+          <button class="segmented__btn" type="button" role="tab" data-lubi-prompt-kind="quiz" data-i18n="promptKindQuiz">Quiz A/B/C</button>
+        </div>
+
+        <div class="tabs tabs--wrap" style="margin-top:16px">
           <button class="tab" type="button" data-lubi-prompt-lang="de">Deutsch</button>
           <button class="tab" type="button" data-lubi-prompt-lang="en">English</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="zh">中文</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="es">Español</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="fr">Français</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="it">Italiano</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="tr">Türkçe</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="pt">Português</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="ru">Русский</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="ar">العربية</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="hi">हिन्दी</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="id">Bahasa Indonesia</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="ja">日本語</button>
+          <button class="tab" type="button" data-lubi-prompt-lang="ko">한국어</button>
         </div>
 
         <div class="prompt-box">
@@ -780,6 +810,10 @@
         </div>
 
         <div id="cloudAuthPane" hidden>
+          <div class="segmented account-kind" role="tablist" aria-label="Kontoart">
+            <button class="segmented__btn is-active" type="button" role="tab" data-cloud-kind="email" data-i18n="accountKindEmail">E-Mail-Konto</button>
+            <button class="segmented__btn" type="button" role="tab" data-cloud-kind="temp" data-i18n="accountKindTemp">Temporärer Account</button>
+          </div>
           <div class="tabs">
             <button class="tab is-active" type="button" data-cloud-tab="login" data-i18n="accountLoginTab">Anmelden</button>
             <button class="tab" type="button" data-cloud-tab="register" data-i18n="accountRegisterTab">Registrieren</button>
@@ -790,21 +824,25 @@
             <div class="cloud-oauth__divider"><span data-i18n="accountOr">oder mit E-Mail</span></div>
           </div>
           <form id="cloudAuthForm" novalidate>
-            <label class="field">
+            <label class="field" id="cloudEmailField">
               <span class="field__label" data-i18n="accountEmail">E-Mail</span>
               <input class="input" type="email" id="cloudEmailInput" autocomplete="email" inputmode="email" placeholder="du@beispiel.de">
+            </label>
+            <label class="field" id="cloudUsernameField" hidden>
+              <span class="field__label" data-i18n="accountUsername">Benutzername</span>
+              <input class="input" type="text" id="cloudUsernameInput" autocomplete="username" inputmode="text" maxlength="24" spellcheck="false" placeholder="lubi_fan">
             </label>
             <label class="field">
               <span class="field__label" data-i18n="accountPassword">Passwort</span>
               <input class="input" type="password" id="cloudPasswordInput" autocomplete="current-password" placeholder="••••••••">
             </label>
             <p class="option-card__hint" id="cloudPasswordHint" data-i18n="accountPasswordHint">Mindestens 6 Zeichen.</p>
+            <p class="cloud-temp-note" id="cloudAuthNote" data-i18n="accountMergeNote">Beim Anmelden werden lokale und Cloud-Lektionen zusammengeführt.</p>
             <p class="cloud-error" id="cloudAuthError" hidden></p>
             <div class="result-actions">
               <button class="btn btn--primary" type="submit" id="cloudAuthSubmit" data-i18n="accountLoginBtn">Anmelden</button>
             </div>
           </form>
-          <p class="option-card__hint" data-i18n="accountMergeNote">Beim Anmelden werden lokale und Cloud-Lektionen zusammengeführt.</p>
           <button class="cloud-link" type="button" id="cloudChangeConfigBtn" data-i18n="accountChangeConfig">Supabase-Verbindung ändern</button>
         </div>
 
@@ -816,6 +854,7 @@
               <span data-i18n="accountSignedIn">Angemeldet – deine Lektionen werden synchronisiert.</span>
             </div>
           </div>
+          <p class="cloud-status cloud-status--temp" id="cloudTempInfo" hidden></p>
           <p class="cloud-status" id="cloudStatus"></p>
           <div class="result-actions">
             <button class="btn btn--primary" type="button" id="cloudSyncBtn" data-i18n="accountSyncNow">Jetzt synchronisieren</button>
@@ -840,16 +879,16 @@
     <button class="install-banner__close" type="button" id="installBannerClose" aria-label="Hinweis schließen">×</button>
   </aside>
 
-  <script src="assets/core.js?v=18"></script>
-  <script src="assets/lub.js?v=18"></script>
-  <script src="assets/ui.js?v=18"></script>
-  <script src="assets/languages.js?v=18"></script>
-  <script src="assets/languages-it.js?v=18"></script>
-  <script src="assets/languages-tr.js?v=18"></script>
-  <script src="assets/mobile.js?v=18"></script>
-  <script src="assets/zip.js?v=18"></script>
-  <script src="assets/supabase-config.js?v=18"></script>
-  <script src="assets/cloud.js?v=18"></script>
-  <script src="assets/app.js?v=18"></script>
+  <script src="assets/core.js?v=28"></script>
+  <script src="assets/lub.js?v=28"></script>
+  <script src="assets/ui.js?v=28"></script>
+  <script src="assets/languages.js?v=28"></script>
+  <script src="assets/languages-it.js?v=28"></script>
+  <script src="assets/languages-tr.js?v=28"></script>
+  <script src="assets/mobile.js?v=28"></script>
+  <script src="assets/zip.js?v=28"></script>
+  <script src="assets/supabase-config.js?v=28"></script>
+  <script src="assets/cloud.js?v=28"></script>
+  <script src="assets/app.js?v=28"></script>
 </body>
 </html>

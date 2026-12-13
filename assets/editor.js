@@ -709,13 +709,35 @@
     renderAll();
   }
 
+  const EDITOR_THEME_ORDER = ['auto', 'light', 'dark'];
+
+  function editorThemeChoice() {
+    try {
+      const stored = localStorage.getItem('lubi.theme');
+      return EDITOR_THEME_ORDER.indexOf(stored) >= 0 ? stored : 'light';
+    } catch (_) {
+      return 'light';
+    }
+  }
+
   function updateThemeButton() {
-    const button = $('#themeToggleBtn');
-    if (!button) return;
+    const wrap = $('#themeSwitch');
+    if (!wrap) return;
+    const choice = editorThemeChoice();
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-    const label = dark ? t('themeToLight') : t('themeToDark');
-    button.setAttribute('aria-label', label);
-    button.setAttribute('title', label);
+    wrap.setAttribute('data-choice', choice);
+    const labels = {
+      auto: t('themeAutoShort') + ' (' + t(dark ? 'themeDarkShort' : 'themeLightShort') + ')',
+      light: t('themeLightShort'),
+      dark: t('themeDarkShort')
+    };
+    $$('[data-theme-value]', wrap).forEach(function (btn) {
+      const value = btn.getAttribute('data-theme-value');
+      const label = labels[value] || value;
+      btn.setAttribute('aria-checked', value === choice ? 'true' : 'false');
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    });
   }
 
   function updateLanguageSelect() {
@@ -731,12 +753,16 @@
   }
 
   function bindEvents() {
-    const themeBtn = $('#themeToggleBtn');
-    if (themeBtn) {
-      themeBtn.addEventListener('click', function () {
-        const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-        const next = dark ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', next);
+    const themeSwitch = $('#themeSwitch');
+    if (themeSwitch) {
+      themeSwitch.addEventListener('click', function (event) {
+        const btn = event.target.closest('[data-theme-value]');
+        if (!btn) return;
+        const next = btn.getAttribute('data-theme-value');
+        if (EDITOR_THEME_ORDER.indexOf(next) < 0) return;
+        const dark = next === 'dark' ||
+          (next === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
         document.documentElement.setAttribute('data-theme-choice', next);
         try { localStorage.setItem('lubi.theme', next); } catch (_) {}
         updateThemeButton();

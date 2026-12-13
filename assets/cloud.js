@@ -14,8 +14,11 @@
 
   const SETUP_SQL = [
     "-- LUBI's Flashcards - Supabase setup",
-    '-- Run this once in Supabase -> SQL Editor.',
+    '-- Run this once in Supabase -> SQL Editor. Safe to re-run.',
     '',
+    'create extension if not exists pgcrypto with schema extensions;',
+    '',
+    '-- ============ Regular e-mail accounts ============',
     'create table if not exists public.lessons (',
     '  user_id uuid not null references auth.users (id) on delete cascade,',
     '  deck_id text not null,',
@@ -33,7 +36,133 @@
     '  using (auth.uid() = user_id)',
     '  with check (auth.uid() = user_id);',
     '',
-    'grant select, insert, update, delete on public.lessons to authenticated;'
+    'grant select, insert, update, delete on public.lessons to authenticated;',
+    '',
+    '-- ============ Temporary accounts (username + password) ============',
+    '-- No e-mail required. Accounts without use for 24 hours are deleted.',
+    'create table if not exists public.temp_accounts (',
+    '  id uuid primary key default gen_random_uuid(),',
+    '  username text not null,',
+    '  username_key text not null unique,',
+    '  password_hash text not null,',
+    '  token text not null unique,',
+    '  created_at timestamptz not null default now(),',
+    '  last_seen_at timestamptz not null default now()',
+    ');',
+    '',
+    'create table if not exists public.temp_lessons (',
+    '  account_id uuid not null references public.temp_accounts (id) on delete cascade,',
+    '  deck_id text not null,',
+    '  payload jsonb not null default \'{}\'::jsonb,',
+    '  updated_at timestamptz not null default now(),',
+    '  deleted boolean not null default false,',
+    '  primary key (account_id, deck_id)',
+    ');',
+    '',
+    'alter table public.temp_accounts enable row level security;',
+    'alter table public.temp_lessons enable row level security;',
+    'revoke all on public.temp_accounts from anon, authenticated;',
+    'revoke all on public.temp_lessons from anon, authenticated;',
+    '',
+    'create or replace function public.lubi_temp_cleanup()',
+    'returns void language sql security definer',
+    'set search_path = public, extensions as $$',
+    '  delete from public.temp_accounts where last_seen_at < now() - interval \'24 hours\';',
+    '$$;',
+    '',
+    'create or replace function public.lubi_temp_register(p_username text, p_password text)',
+    'returns jsonb language plpgsql security definer',
+    'set search_path = public, extensions as $$',
+    'declare',
+    '  v_name text := btrim(coalesce(p_username, \'\'));',
+    '  v_key text;',
+    '  v_token text;',
+    '  v_id uuid;',
+    'begin',
+    '  perform public.lubi_temp_cleanup();',
+    '  v_key := lower(v_name);',
+    '  if v_name !~ \'^[A-Za-z0-9_.-]{3,24}$\' then',
+    '    return jsonb_build_object(\'error\', \'USERNAME_INVALID\');',
+    '  end if;',
+    '  if length(coalesce(p_password, \'\')) < 6 then',
+    '    return jsonb_build_object(\'error\', \'PASSWORD_SHORT\');',
+    '  end if;',
+    '  if exists (select 1 from public.temp_accounts where username_key = v_key) then',
+    '    return jsonb_build_object(\'error\', \'USERNAME_TAKEN\');',
+    '  end if;',
+    '  v_token := encode(gen_random_bytes(32), \'hex\');',
+    '  insert into public.temp_accounts (username, username_key, password_hash, token)',
+    '    values (v_name, v_key, crypt(p_password, gen_salt(\'bf\')), v_token)',
+    '    returning id into v_id;',
+    '  return jsonb_build_object(\'token\', v_token, \'username\', v_name, \'account_id\', v_id,',
+    '    \'expires_at\', now() + interval \'24 hours\');',
+    'end; $$;',
+    '',
+    'create or replace function public.lubi_temp_login(p_username text, p_password text)',
+    'returns jsonb language plpgsql security definer',
+    'set search_path = public, extensions as $$',
+    'declare',
+    '  v_key text := lower(btrim(coalesce(p_username, \'\')));',
+    '  v_id uuid;',
+    '  v_name text;',
+    '  v_token text;',
+    '  v_hash text;',
+    'begin',
+    '  perform public.lubi_temp_cleanup();',
+    '  select id, username, token, password_hash into v_id, v_name, v_token, v_hash',
+    '    from public.temp_accounts where username_key = v_key;',
+    '  if v_id is null or crypt(coalesce(p_password, \'\'), v_hash) <> v_hash then',
+    '    return jsonb_build_object(\'error\', \'INVALID_CREDENTIALS\');',
+    '  end if;',
+    '  update public.temp_accounts set last_seen_at = now() where id = v_id;',
+    '  return jsonb_build_object(\'token\', v_token, \'username\', v_name, \'account_id\', v_id,',
+    '    \'expires_at\', now() + interval \'24 hours\');',
+    'end; $$;',
+    '',
+    'create or replace function public.lubi_temp_fetch(p_token text)',
+    'returns jsonb language plpgsql security definer',
+    'set search_path = public, extensions as $$',
+    'declare v_id uuid;',
+    'begin',
+    '  perform public.lubi_temp_cleanup();',
+    '  select id into v_id from public.temp_accounts where token = p_token;',
+    '  if v_id is null then return jsonb_build_object(\'error\', \'SESSION_EXPIRED\'); end if;',
+    '  update public.temp_accounts set last_seen_at = now() where id = v_id;',
+    '  return jsonb_build_object(',
+    '    \'rows\', coalesce((select jsonb_agg(jsonb_build_object(',
+    '      \'deck_id\', deck_id, \'payload\', payload, \'updated_at\', updated_at, \'deleted\', deleted',
+    '    )) from public.temp_lessons where account_id = v_id), \'[]\'::jsonb),',
+    '    \'expires_at\', now() + interval \'24 hours\');',
+    'end; $$;',
+    '',
+    'create or replace function public.lubi_temp_upsert(p_token text, p_rows jsonb)',
+    'returns jsonb language plpgsql security definer',
+    'set search_path = public, extensions as $$',
+    'declare v_id uuid; v_row jsonb;',
+    'begin',
+    '  perform public.lubi_temp_cleanup();',
+    '  select id into v_id from public.temp_accounts where token = p_token;',
+    '  if v_id is null then return jsonb_build_object(\'error\', \'SESSION_EXPIRED\'); end if;',
+    '  if p_rows is null or jsonb_typeof(p_rows) <> \'array\' then',
+    '    return jsonb_build_object(\'error\', \'BAD_INPUT\');',
+    '  end if;',
+    '  for v_row in select value from jsonb_array_elements(p_rows) loop',
+    '    insert into public.temp_lessons (account_id, deck_id, payload, updated_at, deleted)',
+    '    values (v_id, coalesce(v_row->>\'deck_id\', \'\'), coalesce(v_row->\'payload\', \'{}\'::jsonb),',
+    '      coalesce((v_row->>\'updated_at\')::timestamptz, now()),',
+    '      coalesce((v_row->>\'deleted\')::boolean, false))',
+    '    on conflict (account_id, deck_id) do update',
+    '      set payload = excluded.payload, updated_at = excluded.updated_at, deleted = excluded.deleted',
+    '      where excluded.updated_at >= public.temp_lessons.updated_at;',
+    '  end loop;',
+    '  update public.temp_accounts set last_seen_at = now() where id = v_id;',
+    '  return jsonb_build_object(\'ok\', true, \'expires_at\', now() + interval \'24 hours\');',
+    'end; $$;',
+    '',
+    'grant execute on function public.lubi_temp_register(text, text) to anon, authenticated;',
+    'grant execute on function public.lubi_temp_login(text, text) to anon, authenticated;',
+    'grant execute on function public.lubi_temp_fetch(text) to anon, authenticated;',
+    'grant execute on function public.lubi_temp_upsert(text, jsonb) to anon, authenticated;'
   ].join('\n');
 
   function cloudError(code, message, status) {
@@ -105,16 +234,58 @@
   }
 
   function loadSession() {
-    if (session) return session;
+    if (session) {
+      if (session.kind === 'temp' && session.expires_at && session.expires_at < Date.now()) {
+        session = null;
+        try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
+        return null;
+      }
+      return session;
+    }
     try {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.access_token) return null;
+      if (!parsed) return null;
+      if (parsed.kind === 'temp') {
+        if (!parsed.token) return null;
+        // A temporary account that was not used for 24 hours is gone.
+        if (parsed.expires_at && parsed.expires_at < Date.now()) {
+          try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
+          return null;
+        }
+        session = parsed;
+        return session;
+      }
+      if (!parsed.access_token) return null;
       session = parsed;
       return session;
     } catch (_) {
       return null;
+    }
+  }
+
+  function isTempSession(value) {
+    const current = value || loadSession();
+    return !!(current && current.kind === 'temp' && current.token);
+  }
+
+  function isTemp() {
+    return isTempSession();
+  }
+
+  function getTempExpiresAt() {
+    const current = loadSession();
+    return current && current.kind === 'temp' ? Number(current.expires_at || 0) : 0;
+  }
+
+  function setTempExpiry(value) {
+    const current = loadSession();
+    if (!current || current.kind !== 'temp') return;
+    const stamp = value ? new Date(value).getTime() : 0;
+    if (stamp > 0) {
+      current.expires_at = stamp;
+      persistSession(current);
     }
   }
 
@@ -196,6 +367,7 @@
     const headers = Object.assign({ apikey: cfg.anonKey }, opts.headers || {});
     if (opts.body != null) headers['Content-Type'] = 'application/json';
     if (opts.token) headers.Authorization = 'Bearer ' + opts.token;
+    else if (/^eyJ/.test(cfg.anonKey)) headers.Authorization = 'Bearer ' + cfg.anonKey;
     let response;
     try {
       response = await fetch(cfg.url + path, {
@@ -260,6 +432,13 @@
   async function ensureSession() {
     let current = loadSession();
     if (!current) return null;
+    if (isTempSession(current)) {
+      if (current.expires_at && current.expires_at < Date.now()) {
+        clearSession();
+        return null;
+      }
+      return current;
+    }
     if (current.expires_at && current.expires_at < Date.now() + 60000) {
       current = await refreshSession();
     }
@@ -269,10 +448,57 @@
   async function fetchUser() {
     const current = await ensureSession();
     if (!current) throw cloudError('SESSION_REQUIRED', 'no session');
+    if (isTempSession(current)) return current.user || null;
     const data = await request('/auth/v1/user', { token: current.access_token });
     current.user = data;
     persistSession(current);
     return data;
+  }
+
+  function persistTempSession(data) {
+    if (!data || !data.token) throw cloudError('AUTH_FAILED', 'no temp token');
+    const username = String(data.username || '').trim();
+    const next = {
+      kind: 'temp',
+      token: data.token,
+      username: username,
+      expires_at: data.expires_at ? new Date(data.expires_at).getTime() : Date.now() + 24 * 60 * 60 * 1000,
+      user: {
+        id: 'temp:' + (data.account_id || username),
+        username: username,
+        email: username,
+        temp: true
+      }
+    };
+    persistSession(next);
+    return { needsConfirmation: false, user: next.user };
+  }
+
+  async function tempCall(fn, body) {
+    const data = await request('/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      body: JSON.stringify(body || {})
+    });
+    if (data && data.error) {
+      throw cloudError(String(data.error), String(data.error));
+    }
+    return data;
+  }
+
+  async function signInTemp(username, password) {
+    const data = await tempCall('lubi_temp_login', {
+      p_username: String(username || '').trim(),
+      p_password: String(password || '')
+    });
+    return persistTempSession(data);
+  }
+
+  async function signUpTemp(username, password) {
+    const data = await tempCall('lubi_temp_register', {
+      p_username: String(username || '').trim(),
+      p_password: String(password || '')
+    });
+    return persistTempSession(data);
   }
 
   async function signIn(email, password) {
@@ -397,6 +623,10 @@
 
   async function signOut() {
     const current = loadSession();
+    if (isTempSession(current)) {
+      clearSession();
+      return;
+    }
     if (current && current.access_token) {
       try {
         await request('/auth/v1/logout', {
@@ -422,11 +652,28 @@
   }
 
   async function fetchLessons() {
+    const current = await ensureSession();
+    if (isTempSession(current)) {
+      const data = await tempCall('lubi_temp_fetch', { p_token: current.token });
+      setTempExpiry(data && data.expires_at);
+      return Array.isArray(data && data.rows) ? data.rows : [];
+    }
     return authorizedRequest('/rest/v1/lessons?select=deck_id,payload,updated_at,deleted&order=updated_at.asc');
   }
 
   async function upsertLessons(rows) {
     if (!Array.isArray(rows) || !rows.length) return;
+    const current = await ensureSession();
+    if (isTempSession(current)) {
+      for (let i = 0; i < rows.length; i += 80) {
+        const data = await tempCall('lubi_temp_upsert', {
+          p_token: current.token,
+          p_rows: rows.slice(i, i + 80)
+        });
+        setTempExpiry(data && data.expires_at);
+      }
+      return;
+    }
     for (let i = 0; i < rows.length; i += 80) {
       const chunk = rows.slice(i, i + 80);
       await authorizedRequest('/rest/v1/lessons?on_conflict=user_id,deck_id', {
@@ -458,6 +705,10 @@
     setLastSync: setLastSync,
     signIn: signIn,
     signUp: signUp,
+    signInTemp: signInTemp,
+    signUpTemp: signUpTemp,
+    isTemp: isTemp,
+    getTempExpiresAt: getTempExpiresAt,
     signOut: signOut,
     startOAuth: startOAuth,
     getProviders: getProviders,
