@@ -5,6 +5,8 @@ html[data-theme="dark"] .modal .input { background: #221e20; }
 html[data-theme="dark"] .modal .cloud-oauth__divider::before,
 html[data-theme="dark"] .modal .cloud-oauth__divider::after { background: rgba(255, 232, 214, 0.14); }
 html[data-theme="dark"] .modal { background: #1b1819; }
+html[data-theme="dark"] #cloudModal .modal { overflow: visible; }
+html[data-theme="dark"] #cloudModal .modal__body { background: var(--surface); box-shadow: none; scrollbar-width: thin; }
 html[data-theme="dark"] .cloud-account__avatar { background: #2b2628; }
 
 /* ==========================================================================
@@ -455,7 +457,18 @@ html[data-theme="dark"] .theme-toggle[data-theme-choice="auto"] .icon-auto { col
 html[data-theme="dark"] .quiz-option { background: var(--surface); color: var(--ink); }
 html[data-theme="dark"] .quiz-option:hover { background: var(--green-soft); border-color: var(--green); }
 html[data-theme="dark"] .quiz-option__key { background: var(--green); color: #1a1109; }
-html[data-theme="dark"] .cloud-temp-note { color: var(--muted); }
+html[data-theme="dark"] .cloud-account { background: transparent; }
+html[data-theme="dark"] .cloud-account__body strong { color: var(--ink); }
+html[data-theme="dark"] .cloud-account__body span { color: var(--muted); }
+html[data-theme="dark"] .cloud-status { color: var(--muted); }
+html[data-theme="dark"] .cloud-error { color: #ff9b85; }
+html[data-theme="dark"] .cloud-error.is-success { color: var(--lime); }
+html[data-theme="dark"] .cloud-link { color: var(--green); }
+
+/* Passwort-Anzeige + Sync-Auswahl */
+html[data-theme="dark"] .password-toggle { color: var(--muted); }
+html[data-theme="dark"] .password-toggle:hover { background: var(--surface-3); color: var(--ink); }
+html[data-theme="dark"] .sync-choice .segmented { background: var(--surface-2); border-color: var(--line); }
 
 /* Quiz-Bereich + Editor */
 html[data-theme="dark"] .quiz-create__summary:hover { background: var(--surface-2); }

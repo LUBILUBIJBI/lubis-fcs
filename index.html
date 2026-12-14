@@ -37,8 +37,8 @@
        darf die Handy-Leiste auf dem PC nicht unten auftauchen. */
     @media (min-width: 861px) { .mobile-nav { display: none !important; } }
   </style>
-  <link rel="stylesheet" href="assets/styles.css?v=30">
-  <link rel="stylesheet" href="assets/theme-dark.css?v=30">
+  <link rel="stylesheet" href="assets/styles.css?v=32">
+  <link rel="stylesheet" href="assets/theme-dark.css?v=32">
 </head>
 <body class="lubi-app">
   <header class="site-header">
@@ -809,7 +809,7 @@
   <div class="modal-backdrop" id="cloudModal" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cloudTitle">
       <button class="modal__close" type="button" data-lubi-close aria-label="Schließen">×</button>
-      <div class="modal__body">
+      <div class="modal__body" id="cloudModalBody">
         <span class="modal__eyebrow" data-i18n="accountEyebrow">Cloud</span>
         <h2 class="modal__title" id="cloudTitle" data-i18n="accountTitle">LUBI-Konto</h2>
         <p class="modal__text" data-i18n="accountText">Melde dich an, damit deine Lektionen auf allen Geräten verfügbar sind.</p>
@@ -902,11 +902,25 @@
               <span class="field__label" data-i18n="accountUsername">Benutzername</span>
               <input class="input" type="text" id="cloudUsernameInput" autocomplete="username" inputmode="text" maxlength="24" spellcheck="false" placeholder="lubi_fan">
             </label>
-            <label class="field">
-              <span class="field__label" data-i18n="accountPassword">Passwort</span>
-              <input class="input" type="password" id="cloudPasswordInput" autocomplete="current-password" placeholder="••••••••">
-            </label>
+            <div class="field">
+              <label class="field__label field__label--static" for="cloudPasswordInput" data-i18n="accountPassword">Passwort</label>
+              <div class="password-field">
+                <input class="input" type="password" id="cloudPasswordInput" autocomplete="current-password" placeholder="••••••••">
+                <button class="password-toggle" type="button" id="cloudPasswordToggle" data-i18n-aria="accountShowPassword" aria-label="Passwort anzeigen" aria-pressed="false" title="Passwort anzeigen">
+                  <svg class="password-toggle__eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="password-toggle__eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3.3 4"/><path d="M6.4 6.9C3.9 8.6 2.5 12 2.5 12S6 18 12 18c1.1 0 2.1-.2 3.1-.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+                </button>
+              </div>
+            </div>
             <p class="option-card__hint" id="cloudPasswordHint" data-i18n="accountPasswordHint">Mindestens 6 Zeichen.</p>
+            <div class="sync-choice" id="cloudSyncChoice">
+              <span class="field__label field__label--static" data-i18n="accountSyncChoiceLabel">Beim Anmelden</span>
+              <div class="segmented sync-choice__segmented" role="radiogroup" aria-label="Synchronisierung">
+                <button class="segmented__btn is-active" type="button" role="radio" aria-checked="true" data-cloud-sync-mode="cloud" data-i18n="accountSyncModeCloud">Mit Sync</button>
+                <button class="segmented__btn" type="button" role="radio" aria-checked="false" data-cloud-sync-mode="local" data-i18n="accountSyncModeLocal">Ohne Sync</button>
+              </div>
+              <p class="cloud-temp-note sync-choice__note" id="cloudSyncModeNote" data-i18n="accountSyncModeCloudText">Lektionen werden zwischen diesem Gerät und deinem Konto abgeglichen.</p>
+            </div>
             <p class="cloud-temp-note" id="cloudAuthNote" data-i18n="accountMergeNote">Beim Anmelden werden lokale und Cloud-Lektionen zusammengeführt.</p>
             <p class="cloud-error" id="cloudAuthError" hidden></p>
             <div class="result-actions">
@@ -921,7 +935,7 @@
             <span class="cloud-account__avatar" id="cloudAvatar">L</span>
             <div class="cloud-account__body">
               <strong id="cloudAccountEmail"></strong>
-              <span data-i18n="accountSignedIn">Angemeldet – deine Lektionen werden synchronisiert.</span>
+              <span id="cloudAccountSub" data-i18n="accountSignedIn">Angemeldet – deine Lektionen werden synchronisiert.</span>
             </div>
           </div>
           <p class="cloud-status cloud-status--temp" id="cloudTempInfo" hidden></p>
@@ -949,16 +963,16 @@
     <button class="install-banner__close" type="button" id="installBannerClose" aria-label="Hinweis schließen">×</button>
   </aside>
 
-  <script src="assets/core.js?v=30"></script>
-  <script src="assets/lub.js?v=30"></script>
-  <script src="assets/ui.js?v=30"></script>
-  <script src="assets/languages.js?v=30"></script>
-  <script src="assets/languages-it.js?v=30"></script>
-  <script src="assets/languages-tr.js?v=30"></script>
-  <script src="assets/mobile.js?v=30"></script>
-  <script src="assets/zip.js?v=30"></script>
-  <script src="assets/supabase-config.js?v=30"></script>
-  <script src="assets/cloud.js?v=30"></script>
-  <script src="assets/app.js?v=30"></script>
+  <script src="assets/core.js?v=32"></script>
+  <script src="assets/lub.js?v=32"></script>
+  <script src="assets/ui.js?v=32"></script>
+  <script src="assets/languages.js?v=32"></script>
+  <script src="assets/languages-it.js?v=32"></script>
+  <script src="assets/languages-tr.js?v=32"></script>
+  <script src="assets/mobile.js?v=32"></script>
+  <script src="assets/zip.js?v=32"></script>
+  <script src="assets/supabase-config.js?v=32"></script>
+  <script src="assets/cloud.js?v=32"></script>
+  <script src="assets/app.js?v=32"></script>
 </body>
 </html>

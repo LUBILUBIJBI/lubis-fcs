@@ -558,6 +558,10 @@
     $$('[data-i18n-placeholder]').forEach(function (el) {
       el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
     });
+    $$('[data-i18n-aria]').forEach(function (el) {
+      el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria')));
+      el.setAttribute('title', t(el.getAttribute('data-i18n-aria')));
+    });
     renderAiPrompt();
     renderInstallBanner();
     renderBackupBar();
@@ -835,8 +839,12 @@
       cloudEmailField: $('#cloudEmailField'),
       cloudUsernameField: $('#cloudUsernameField'),
       cloudPasswordInput: $('#cloudPasswordInput'),
+      cloudPasswordToggle: $('#cloudPasswordToggle'),
       cloudPasswordHint: $('#cloudPasswordHint'),
+      cloudSyncChoice: $('#cloudSyncChoice'),
+      cloudSyncModeNote: $('#cloudSyncModeNote'),
       cloudAuthNote: $('#cloudAuthNote'),
+      cloudAccountPaneSub: $('#cloudAccountSub'),
       cloudTempInfo: $('#cloudTempInfo'),
       cloudAuthError: $('#cloudAuthError'),
       cloudAuthSubmit: $('#cloudAuthSubmit'),
@@ -881,6 +889,7 @@
       exportDeckId: null,
       cloudTab: 'login',
       cloudKind: 'email',
+      cloudPasswordVisible: false,
       cloudBusy: false,
       cloudStatus: '',
       cloudError: '',
@@ -916,22 +925,25 @@
     }
     loadBackupDir();
     updateAccountButton();
+    if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession() && cloudSyncEnabled()) {
+      window.setTimeout(function () { syncCloud('full', true); }, 1200);
+    }
     if (CLOUD && CLOUD.consumeOAuthError) {
       const oauthError = CLOUD.consumeOAuthError();
       if (oauthError) UI.toast(t('accountOAuthError'), 'info');
     }
     scheduleCloudPoll();
     window.addEventListener('online', function () {
-      if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession()) syncCloud('full', true);
+      if (cloudSyncEnabled()) syncCloud('full', true);
     });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState !== 'visible') return;
-      if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession() && navigator.onLine) syncCloud('full', true);
+      if (cloudSyncEnabled() && navigator.onLine) syncCloud('full', true);
     });
     window.addEventListener('focus', function () {
-      if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession() && navigator.onLine) syncCloud('full', true);
+      if (cloudSyncEnabled() && navigator.onLine) syncCloud('full', true);
     });
-    if (CLOUD && CLOUD.isConfigured() && CLOUD.hasSession()) {
+    if (cloudSyncEnabled()) {
       window.setTimeout(function () { syncCloud('full', true); }, 1200);
     }
   }
@@ -2895,14 +2907,20 @@
     ]
   };
 
-  // Extra rules that turn the card prompt into a multiple-choice quiz prompt.
-  // Quiz questions carry their own A/B/C answers and the correct letter.
-  const QUIZ_ADDENDUM = {
+  // Eigenstaendiger Quiz-Prompt: eigenes Format, eigene Regeln – kein Verweis auf den Lernkarten-Prompt.
+  const AI_PROMPTS_QUIZ = {
     de: [
-      '', 'Wichtig: Für den Quiz-Modus gilt dieses JSON-Format (nicht das Format oben):',
+      'Du bist mein Quiz-Assistent. Ich schicke dir ein Foto oder einen Text.',
+      '',
+      'Aufgabe:',
+      '1. Lies alles aus dem Bild/Text.',
+      '2. Erstelle daraus Quizfragen mit je drei Antworten (A, B und C) und markiere die richtige.',
+      '3. Gib das Quiz als JSON zurück – ohne Markdown, ohne Codeblock, ohne Erklärung.',
+      '',
+      'Format:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Regeln für den Quiz-Modus:',
+      'Regeln:',
       '- Jede Frage hat genau drei Antworten A, B und C.',
       '- "correct" enthält nur den Buchstaben der richtigen Antwort.',
       '- Die falschen Antworten müssen plausibel, aber klar falsch sein.',
@@ -2910,10 +2928,17 @@
       '- Keine zusätzlichen Felder, kein Markdown, keine Erklärung.'
     ],
     en: [
-      '', 'Important: quiz mode uses this JSON format (not the format above):',
+      'You are my quiz assistant. I will send you a photo or text.',
+      '',
+      'Task:',
+      '1. Read everything from the image/text.',
+      '2. Turn it into quiz questions with three answers each (A, B and C) and mark the correct one.',
+      '3. Return the quiz as JSON – no Markdown, no code block, no explanation.',
+      '',
+      'Format:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Quiz rules:',
+      'Rules:',
       '- Every question has exactly three answers A, B and C.',
       '- "correct" contains only the letter of the right answer.',
       '- The wrong answers must be plausible but clearly wrong.',
@@ -2921,10 +2946,17 @@
       '- No extra fields, no Markdown, no explanation.'
     ],
     zh: [
-      '', '重要：测验模式使用以下 JSON 格式（不是上面的格式）：',
+      '你是我的测验助手。我会发给你一张照片或一段文字。',
+      '',
+      '任务：',
+      '1. 从图片/文字中读出所有内容。',
+      '2. 据此出测验题，每题三个答案（A、B、C），并标出正确答案。',
+      '3. 用 JSON 返回测验——不要 Markdown，不要代码块，不要解释。',
+      '',
+      '格式：',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      '测验规则：',
+      '规则：',
       '- 每道题必须有 A、B、C 三个答案。',
       '- "correct" 只填正确选项的字母。',
       '- 错误答案要合理但必须明确错误。',
@@ -2932,10 +2964,17 @@
       '- 不要额外字段，不要 Markdown，不要解释。'
     ],
     es: [
-      '', 'Importante: el modo quiz usa este formato JSON (no el formato de arriba):',
+      'Eres mi asistente de quizzes. Te enviaré una foto o un texto.',
+      '',
+      'Tarea:',
+      '1. Lee todo lo que haya en la imagen/texto.',
+      '2. Crea con ello preguntas de quiz con tres respuestas cada una (A, B y C) y marca la correcta.',
+      '3. Devuelve el quiz en JSON: sin Markdown, sin bloque de código, sin explicación.',
+      '',
+      'Formato:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Reglas del quiz:',
+      'Reglas:',
       '- Cada pregunta tiene exactamente tres respuestas A, B y C.',
       '- "correct" contiene solo la letra de la respuesta correcta.',
       '- Las respuestas incorrectas deben ser plausibles pero claramente falsas.',
@@ -2943,10 +2982,17 @@
       '- Sin campos extra, sin Markdown, sin explicación.'
     ],
     fr: [
-      '', 'Important : le mode quiz utilise ce format JSON (pas le format ci-dessus) :',
+      'Tu es mon assistant de quiz. Je vais t’envoyer une photo ou un texte.',
+      '',
+      'Tâche :',
+      '1. Lis tout ce qui se trouve dans l’image/le texte.',
+      '2. Crée à partir de là des questions de quiz avec trois réponses chacune (A, B et C) et indique la bonne.',
+      '3. Renvoie le quiz en JSON — sans Markdown, sans bloc de code, sans explication.',
+      '',
+      'Format :',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Règles du quiz :',
+      'Règles :',
       '- Chaque question a exactement trois réponses A, B et C.',
       '- "correct" contient uniquement la lettre de la bonne réponse.',
       '- Les mauvaises réponses doivent être plausibles mais clairement fausses.',
@@ -2954,10 +3000,17 @@
       '- Aucun champ supplémentaire, aucun Markdown, aucune explication.'
     ],
     it: [
-      '', 'Importante: la modalità quiz usa questo formato JSON (non il formato qui sopra):',
+      'Sei il mio assistente di quiz. Ti invierò una foto o un testo.',
+      '',
+      'Compito:',
+      '1. Leggi tutto ciò che c’è nell’immagine/nel testo.',
+      '2. Crea da lì domande di quiz con tre risposte ciascuna (A, B e C) e indica quella giusta.',
+      '3. Restituisci il quiz in JSON – senza Markdown, senza blocco di codice, senza spiegazioni.',
+      '',
+      'Formato:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Regole del quiz:',
+      'Regole:',
       '- Ogni domanda ha esattamente tre risposte A, B e C.',
       '- "correct" contiene solo la lettera della risposta giusta.',
       '- Le risposte sbagliate devono essere plausibili ma chiaramente false.',
@@ -2965,10 +3018,17 @@
       '- Nessun campo extra, nessun Markdown, nessuna spiegazione.'
     ],
     tr: [
-      '', 'Önemli: quiz modu bu JSON biçimini kullanır (yukarıdaki biçimi değil):',
+      'Sen benim quiz asistanımsın. Sana bir fotoğraf veya metin göndereceğim.',
+      '',
+      'Görev:',
+      '1. Görseldeki/metindeki her şeyi oku.',
+      '2. Bundan her biri üç cevaplı (A, B ve C) quiz soruları oluştur ve doğru cevabı işaretle.',
+      '3. Quizi JSON olarak döndür — Markdown yok, kod bloğu yok, açıklama yok.',
+      '',
+      'Biçim:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Quiz kuralları:',
+      'Kurallar:',
       '- Her soruda tam olarak üç cevap olmalı: A, B ve C.',
       '- "correct" yalnızca doğru cevabın harfini içerir.',
       '- Yanlış cevaplar mantıklı ama açıkça yanlış olmalı.',
@@ -2976,10 +3036,17 @@
       '- Ek alan yok, Markdown yok, açıklama yok.'
     ],
     pt: [
-      '', 'Importante: o modo quiz usa este formato JSON (não o formato acima):',
+      'Você é meu assistente de quiz. Vou te enviar uma foto ou um texto.',
+      '',
+      'Tarefa:',
+      '1. Leia tudo o que houver na imagem/texto.',
+      '2. Crie com isso perguntas de quiz com três respostas cada (A, B e C) e marque a correta.',
+      '3. Devolva o quiz em JSON — sem Markdown, sem bloco de código, sem explicação.',
+      '',
+      'Formato:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Regras do quiz:',
+      'Regras:',
       '- Cada pergunta tem exatamente três respostas A, B e C.',
       '- "correct" contém apenas a letra da resposta correta.',
       '- As respostas erradas devem ser plausíveis, mas claramente falsas.',
@@ -2987,10 +3054,17 @@
       '- Sem campos extras, sem Markdown, sem explicação.'
     ],
     ru: [
-      '', 'Важно: режим викторины использует этот формат JSON (не формат выше):',
+      'Ты мой помощник по викторинам. Я отправлю тебе фото или текст.',
+      '',
+      'Задача:',
+      '1. Прочитай всё с изображения или из текста.',
+      '2. Составь из этого вопросы викторины с тремя ответами каждый (A, B и C) и отметь правильный.',
+      '3. Верни викторину в формате JSON — без Markdown, без блока кода, без объяснений.',
+      '',
+      'Формат:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Правила викторины:',
+      'Правила:',
       '- У каждого вопроса ровно три ответа: A, B и C.',
       '- "correct" содержит только букву правильного ответа.',
       '- Неправильные ответы должны быть правдоподобными, но явно неверными.',
@@ -2998,10 +3072,17 @@
       '- Никаких дополнительных полей, Markdown и объяснений.'
     ],
     ar: [
-      '', 'مهم: يستخدم وضع الاختبار تنسيق JSON التالي (وليس التنسيق أعلاه):',
+      'أنت مساعدي في الاختبارات. سأرسل لك صورة أو نصًا.',
+      '',
+      'المهمة:',
+      '1. اقرأ كل ما في الصورة أو النص.',
+      '2. اصنع منها أسئلة اختبار لكل منها ثلاثة أجوبة (A وB وC) وحدد الصحيح.',
+      '3. أعد الاختبار بصيغة JSON — بدون Markdown، وبدون كتلة كود، وبدون شرح.',
+      '',
+      'الصيغة:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'قواعد الاختبار:',
+      'القواعد:',
       '- لكل سؤال ثلاثة إجابات بالضبط: A وB وC.',
       '- يحتوي "correct" على حرف الإجابة الصحيحة فقط.',
       '- يجب أن تكون الإجابات الخاطئة معقولة لكن خاطئة بوضوح.',
@@ -3009,10 +3090,17 @@
       '- لا حقول إضافية، لا Markdown، لا شرح.'
     ],
     hi: [
-      '', 'महत्वपूर्ण: क्विज़ मोड इस JSON प्रारूप का उपयोग करता है (ऊपर वाला प्रारूप नहीं):',
+      'आप मेरे क्विज़ सहायक हैं। मैं आपको एक फ़ोटो या टेक्स्ट भेजूँगा।',
+      '',
+      'कार्य:',
+      '1. छवि/टेक्स्ट से सब कुछ पढ़ें।',
+      '2. उससे ऐसे क्विज़ प्रश्न बनाएँ जिनमें तीन उत्तर हों (A, B और C) और सही उत्तर को चिह्नित करें।',
+      '3. क्विज़ को JSON में लौटाएँ — Markdown नहीं, कोड ब्लॉक नहीं, व्याख्या नहीं।',
+      '',
+      'प्रारूप:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'क्विज़ के नियम:',
+      'नियम:',
       '- हर प्रश्न के ठीक तीन उत्तर हों: A, B और C।',
       '- "correct" में केवल सही उत्तर का अक्षर हो।',
       '- गलत उत्तर विश्वसनीय पर स्पष्ट रूप से गलत हों।',
@@ -3020,10 +3108,17 @@
       '- कोई अतिरिक्त फ़ील्ड नहीं, Markdown नहीं, कोई व्याख्या नहीं।'
     ],
     id: [
-      '', 'Penting: mode kuis memakai format JSON ini (bukan format di atas):',
+      'Kamu adalah asisten kuis saya. Saya akan mengirimkan foto atau teks.',
+      '',
+      'Tugas:',
+      '1. Baca semua yang ada di gambar/teks.',
+      '2. Buat dari situ pertanyaan kuis dengan tiga jawaban masing-masing (A, B dan C) dan tandai yang benar.',
+      '3. Kembalikan kuis sebagai JSON — tanpa Markdown, tanpa blok kode, tanpa penjelasan.',
+      '',
+      'Format:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'Aturan kuis:',
+      'Aturan:',
       '- Setiap pertanyaan punya tepat tiga jawaban A, B, dan C.',
       '- "correct" hanya berisi huruf jawaban yang benar.',
       '- Jawaban salah harus masuk akal tetapi jelas salah.',
@@ -3031,10 +3126,17 @@
       '- Tanpa kolom tambahan, tanpa Markdown, tanpa penjelasan.'
     ],
     ja: [
-      '', '重要：クイズモードでは次のJSON形式を使用します（上の形式ではありません）：',
+      'あなたは私のクイズ補助です。私が写真またはテキストを送ります。',
+      '',
+      'タスク：',
+      '1. 画像またはテキストからすべてを読み取る。',
+      '2. そこから各3択（A、B、C）のクイズ問題を作り、正解に印をつける。',
+      '3. クイズをJSONで返す — Markdownなし、コードブロックなし、説明なし。',
+      '',
+      '形式：',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      'クイズのルール：',
+      'ルール：',
       '- 各質問には A、B、C の3つの答えを必ず用意する。',
       '- "correct" には正解の文字だけを入れる。',
       '- 誤答はもっともらしいが、明確に間違いであること。',
@@ -3042,10 +3144,17 @@
       '- 余計なフィールドなし、Markdownなし、説明なし。'
     ],
     ko: [
-      '', '중요: 퀴즈 모드에서는 다음 JSON 형식을 사용합니다 (위 형식이 아님):',
+      '당신은 제 퀴즈 도우미입니다. 제가 사진이나 텍스트를 보낼게요.',
+      '',
+      '작업:',
+      '1. 이미지/텍스트에서 모든 내용을 읽으세요.',
+      '2. 그것으로 세 개의 답(A, B, C)이 있는 퀴즈 문제를 만들고 정답을 표시하세요.',
+      '3. 퀴즈를 JSON으로 반환하세요 — Markdown 없이, 코드 블록 없이, 설명 없이.',
+      '',
+      '형식:',
       ...QUIZ_PROMPT_FORMAT,
       '',
-      '퀴즈 규칙:',
+      '규칙:',
       '- 각 질문에는 정확히 세 개의 답 A, B, C가 있어야 합니다.',
       '- "correct"에는 정답의 글자만 넣습니다.',
       '- 오답은 그럴듯하지만 분명히 틀려야 합니다.',
@@ -3058,18 +3167,11 @@
     return Object.prototype.hasOwnProperty.call(AI_PROMPTS, lang) ? lang : 'en';
   }
 
-  function promptLangWithFallback(lang, source) {
-    return Object.prototype.hasOwnProperty.call(source, lang) ? lang : 'en';
-  }
-
   function buildAiPrompt(lang, kind) {
     const code = normalizePromptLang(lang);
-    const lines = AI_PROMPTS[code].slice();
-    if (kind === 'quiz') {
-      const quiz = QUIZ_ADDENDUM[promptLangWithFallback(code, QUIZ_ADDENDUM)];
-      return lines.concat(quiz).join('\n');
-    }
-    return lines.join('\n');
+    const source = kind === 'quiz' ? AI_PROMPTS_QUIZ : AI_PROMPTS;
+    const key = Object.prototype.hasOwnProperty.call(source, code) ? code : 'en';
+    return source[key].join('\n');
   }
 
   function renderAiPrompt() {
@@ -3188,8 +3290,12 @@
   let cloudProvidersLoaded = false;
   let cloudPushed = {};
 
+  function cloudSyncEnabled() {
+    return !!(CLOUD && CLOUD.isConfigured() && CLOUD.hasSession() && (!CLOUD.isSyncEnabled || CLOUD.isSyncEnabled()));
+  }
+
   function scheduleCloudPush() {
-    if (!CLOUD || !CLOUD.isConfigured() || !CLOUD.hasSession()) return;
+    if (!cloudSyncEnabled()) return;
     if (cloudPushTimer) clearTimeout(cloudPushTimer);
     cloudPushTimer = setTimeout(function () {
       cloudPushTimer = null;
@@ -3204,6 +3310,7 @@
     cloudPollTimer = setInterval(function () {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
       if (!navigator.onLine) return;
+      if (!cloudSyncEnabled()) return;
       syncCloud('full', true);
     }, CLOUD_POLL_INTERVAL);
   }
@@ -3264,11 +3371,31 @@
     return t('accountLastSync', { time: formatted });
   }
 
+  function setCloudPasswordVisible(visible) {
+    ui.cloudPasswordVisible = !!visible;
+    if (els.cloudPasswordInput) els.cloudPasswordInput.type = ui.cloudPasswordVisible ? 'text' : 'password';
+    if (els.cloudPasswordToggle) {
+      els.cloudPasswordToggle.classList.toggle('is-visible', ui.cloudPasswordVisible);
+      els.cloudPasswordToggle.setAttribute('aria-pressed', ui.cloudPasswordVisible ? 'true' : 'false');
+      const label = t(ui.cloudPasswordVisible ? 'accountHidePassword' : 'accountShowPassword');
+      els.cloudPasswordToggle.setAttribute('aria-label', label);
+      els.cloudPasswordToggle.setAttribute('title', label);
+    }
+  }
+
+  function toggleCloudPasswordVisible() {
+    setCloudPasswordVisible(!ui.cloudPasswordVisible);
+    if (els.cloudPasswordInput) {
+      try { els.cloudPasswordInput.focus({ preventScroll: true }); } catch (_) {}
+    }
+  }
+
   function openCloudModal() {
     ui.cloudTab = 'login';
     ui.cloudError = '';
     ui.cloudStatus = '';
     ui.cloudSetupOpen = !CLOUD.isConfigured();
+    setCloudPasswordVisible(false);
     renderCloudModal();
     UI.openModal('cloudModal');
     if (CLOUD && CLOUD.loadProviders && !cloudProvidersLoaded) {
@@ -3291,6 +3418,19 @@
     ui.cloudError = '';
     ui.cloudStatus = '';
     renderCloudModal();
+  }
+
+  function cloudSyncMode() {
+    return CLOUD && CLOUD.getSyncMode ? CLOUD.getSyncMode() : 'cloud';
+  }
+
+  function setCloudSyncMode(mode) {
+    if (!CLOUD || !CLOUD.setSyncMode) return;
+    CLOUD.setSyncMode(mode);
+    ui.cloudError = '';
+    ui.cloudStatus = '';
+    renderCloudModal();
+    syncCloud('full', true);
   }
 
   function renderCloudModal() {
@@ -3342,7 +3482,19 @@
         els.cloudPasswordHint.hidden = ui.cloudTab !== 'register';
         els.cloudPasswordHint.textContent = temp ? t('accountTempPasswordHint') : t('accountPasswordHint');
       }
+      if (els.cloudPasswordInput) els.cloudPasswordInput.autocomplete = ui.cloudTab === 'register' ? 'new-password' : 'current-password';
+      const syncMode = cloudSyncMode();
+      $$('[data-cloud-sync-mode]').forEach(function (button) {
+        const active = button.getAttribute('data-cloud-sync-mode') === syncMode;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+      if (els.cloudSyncModeNote) {
+        els.cloudSyncModeNote.textContent = t(syncMode === 'local' ? 'accountSyncModeLocalText' : 'accountSyncModeCloudText');
+      }
+      // The detailed note is only useful for "Mit Sync"; "Ohne Sync" already has its own explanation.
       if (els.cloudAuthNote) {
+        els.cloudAuthNote.hidden = syncMode === 'local';
         els.cloudAuthNote.textContent = temp ? t('accountTempNote') : t('accountMergeNote');
       }
       if (els.cloudAuthSubmit) {
@@ -3362,7 +3514,11 @@
     }
 
     const tempAccount = !!(user.temp || (CLOUD && CLOUD.isTemp && CLOUD.isTemp()));
+    const syncOff = cloudSyncMode() === 'local';
     if (els.cloudAccountEmail) els.cloudAccountEmail.textContent = user.username || user.email || '';
+    if (els.cloudAccountPaneSub) {
+      els.cloudAccountPaneSub.textContent = t(syncOff ? 'accountSignedInLocal' : 'accountSignedIn');
+    }
     if (els.cloudAvatar) {
       const letter = String(user.username || user.email || 'L').trim().charAt(0).toUpperCase() || 'L';
       els.cloudAvatar.textContent = letter;
@@ -3376,10 +3532,11 @@
     if (els.cloudStatus) {
       els.cloudStatus.textContent = ui.cloudBusy || cloudSyncing
         ? t('accountSyncing')
-        : (ui.cloudStatus || ui.cloudError || cloudLastSyncText());
+        : (ui.cloudError || ui.cloudStatus || (syncOff ? t('accountLocalOnlyStatus') : cloudLastSyncText()));
       els.cloudStatus.classList.toggle('is-error', !!ui.cloudError);
     }
     if (els.cloudSyncBtn) {
+      els.cloudSyncBtn.hidden = syncOff;
       els.cloudSyncBtn.disabled = ui.cloudBusy || cloudSyncing;
       els.cloudSyncBtn.textContent = ui.cloudBusy || cloudSyncing ? t('accountSyncing') : t('accountSyncNow');
     }
@@ -3427,13 +3584,18 @@
           : await CLOUD.signIn(email, password);
       }
       cloudPushed = {};
+      const localOnly = cloudSyncMode() === 'local';
+      const tempAccountJustCreated = temp && ui.cloudTab === 'register';
       if (result && result.needsConfirmation) {
         ui.cloudTab = 'login';
         ui.cloudStatus = t('accountConfirmEmail');
         return;
       }
       els.cloudPasswordInput.value = '';
-      ui.cloudStatus = t(temp && ui.cloudTab === 'register' ? 'accountTempCreated' : 'accountLoginSuccess');
+      setCloudPasswordVisible(false);
+      ui.cloudStatus = localOnly
+        ? t(tempAccountJustCreated ? 'accountTempCreatedLocal' : 'accountLoginSuccessLocal')
+        : t(tempAccountJustCreated ? 'accountTempCreated' : 'accountLoginSuccess');
       updateAccountButton();
       renderCloudModal();
       await syncCloud('full', true);
@@ -3482,7 +3644,8 @@
       await CLOUD.signOut();
       cloudPushed = {};
       ui.cloudTab = 'login';
-      ui.cloudStatus = t('accountSignedOut');
+      ui.cloudStatus = '';
+      ui.cloudError = '';
     } catch (err) {
       ui.cloudError = cloudErrorText(err);
     } finally {
@@ -3519,6 +3682,12 @@
         setCloudKind(button.getAttribute('data-cloud-kind'));
       });
     });
+    $$('[data-cloud-sync-mode]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        setCloudSyncMode(button.getAttribute('data-cloud-sync-mode'));
+      });
+    });
+    if (els.cloudPasswordToggle) els.cloudPasswordToggle.addEventListener('click', toggleCloudPasswordVisible);
     if (els.cloudAuthForm) els.cloudAuthForm.addEventListener('submit', handleCloudAuth);
     $$('[data-oauth-provider]').forEach(function (button) {
       button.addEventListener('click', function () {
@@ -3744,8 +3913,8 @@
       if (!silent) UI.toast(t('accountNeedsConfig'), 'info');
       return null;
     }
-    if (!CLOUD.hasSession()) {
-      if (!silent) UI.toast(t('accountSignInFirst'), 'info');
+    if (!cloudSyncEnabled()) {
+      if (!silent) UI.toast(t(CLOUD.hasSession() && CLOUD.isSyncEnabled && !CLOUD.isSyncEnabled() ? 'accountSyncOff' : 'accountSignInFirst'), 'info');
       return null;
     }
     if (cloudSyncing) {
@@ -3767,6 +3936,11 @@
     }
 
     try {
+      if (!CLOUD.hasSession()) {
+        const sessionError = new Error('SESSION_REQUIRED');
+        sessionError.code = 'SESSION_REQUIRED';
+        throw sessionError;
+      }
       let user = CLOUD.getUser();
       if (!user || !user.id) user = await CLOUD.fetchUser();
       if (!user || !user.id) {

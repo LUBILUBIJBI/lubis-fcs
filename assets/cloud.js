@@ -5,6 +5,7 @@
   const CONFIG_KEY = 'lubi.cloud.config.v1';
   const LAST_SYNC_KEY = 'lubi.cloud.lastSync.v1';
   const OAUTH_ERROR_KEY = 'lubi.cloud.oauthError.v1';
+  const SYNC_MODE_KEY = 'lubi.cloud.syncMode.v1';
 
   const HARDCODED = window.LUBI_SUPABASE || {};
   let config = null;
@@ -300,6 +301,37 @@
 
   function clearSession() {
     persistSession(null);
+  }
+
+  function normalizeSyncMode(value) {
+    return value === 'local' ? 'local' : 'cloud';
+  }
+
+  // 'cloud' = lessons are synced with the account.
+  // 'local' = sign-in only (e.g. a temporary account for a friend's quiz);
+  //           lessons stay on this device and are never pushed or pulled.
+  function getSyncMode() {
+    if (session && session.sync_mode) return normalizeSyncMode(session.sync_mode);
+    try {
+      return normalizeSyncMode(localStorage.getItem(SYNC_MODE_KEY));
+    } catch (_) {
+      return 'cloud';
+    }
+  }
+
+  function setSyncMode(mode) {
+    const next = normalizeSyncMode(mode);
+    try { localStorage.setItem(SYNC_MODE_KEY, next); } catch (_) {}
+    if (session) {
+      session.sync_mode = next;
+      try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (_) {}
+    }
+    notify();
+    return next;
+  }
+
+  function isSyncEnabled() {
+    return getSyncMode() === 'cloud';
   }
 
   function getSession() {
@@ -701,6 +733,9 @@
     getSession: getSession,
     hasSession: hasSession,
     getUser: getUser,
+    getSyncMode: getSyncMode,
+    setSyncMode: setSyncMode,
+    isSyncEnabled: isSyncEnabled,
     getLastSync: getLastSync,
     setLastSync: setLastSync,
     signIn: signIn,
