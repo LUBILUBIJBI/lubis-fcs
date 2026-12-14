@@ -1,4 +1,4 @@
-const CACHE = 'lubi-flashcards-v28';
+const CACHE = 'lubi-flashcards-v30';
 
 const SHELL = [
   './',

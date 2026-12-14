@@ -59,10 +59,87 @@
     });
   }
 
+  function quizOptionsFrom(value) {
+    const out = [];
+    if (Array.isArray(value)) {
+      value.forEach(function (item) {
+        if (item && typeof item === 'object') {
+          out.push(firstString(item.text, item.answer, item.option, item.value, item.label));
+        } else {
+          out.push(String(item == null ? '' : item).trim());
+        }
+      });
+    } else if (value && typeof value === 'object') {
+      const preferred = ['A', 'B', 'C', 'D'];
+      const keys = preferred.filter(function (key) { return Object.prototype.hasOwnProperty.call(value, key); });
+      const rest = Object.keys(value).filter(function (key) { return keys.indexOf(key) === -1; });
+      keys.concat(rest).forEach(function (key) {
+        const item = value[key];
+        out.push(item && typeof item === 'object'
+          ? firstString(item.text, item.answer, item.option, item.value, item.label)
+          : String(item == null ? '' : item).trim());
+      });
+    }
+    return out.filter(function (item) { return item !== ''; }).slice(0, 6);
+  }
+
+  function quizCorrectIndex(correct, options) {
+    const count = options.length;
+    if (!count) return -1;
+    if (typeof correct === 'number' && isFinite(correct)) {
+      const n = Math.floor(correct);
+      if (n >= 0 && n < count) return n;
+      if (n >= 1 && n <= count) return n - 1;
+      return -1;
+    }
+    const raw = String(correct == null ? '' : correct).trim();
+    if (!raw) return -1;
+    const letter = /^([A-Za-z])(?:[).:\s-]|$)/.exec(raw);
+    if (letter) {
+      const index = letter[1].toUpperCase().charCodeAt(0) - 65;
+      if (index >= 0 && index < count) return index;
+    }
+    if (/^\d+$/.test(raw)) {
+      const n = parseInt(raw, 10);
+      if (n >= 0 && n < count) return n;
+      if (n >= 1 && n <= count) return n - 1;
+    }
+    const wanted = raw.toLowerCase();
+    for (let i = 0; i < count; i += 1) {
+      if (options[i].toLowerCase() === wanted) return i;
+    }
+    return -1;
+  }
+
+  function quizCardFrom(c, question) {
+    const optionSource = c.answers != null ? c.answers
+      : (c.options != null ? c.options
+        : (c.choices != null ? c.choices
+          : (c.answerOptions != null ? c.answerOptions : c.answer)));
+    const options = quizOptionsFrom(optionSource);
+    if (options.length < 2 || options.length > 6) return null;
+    const correctSource = c.correct != null ? c.correct
+      : (c.correctAnswer != null ? c.correctAnswer
+        : (c.correct_answer != null ? c.correct_answer
+          : (c.answerKey != null ? c.answerKey
+            : (c.correct_answer_key != null ? c.correct_answer_key : c.solution))));
+    const correctIndex = quizCorrectIndex(correctSource, options);
+    if (correctIndex < 0) return null;
+    return {
+      type: 'quiz_card',
+      front: question,
+      back: options[correctIndex],
+      options: options,
+      correctIndex: correctIndex
+    };
+  }
+
   function looksLikeCard(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
     const c = raw.card && typeof raw.card === 'object' && !Array.isArray(raw.card) ? raw.card : raw;
-    return firstString(c.front, c.question, c.term, c.source, c.word, c.prompt) !== '' &&
+    const question = firstString(c.front, c.question, c.term, c.source, c.word, c.prompt);
+    if (question && quizCardFrom(c, question)) return true;
+    return question !== '' &&
       firstString(c.back, c.answer, c.definition, c.translation, c.target, c.solution) !== '';
   }
 
@@ -70,8 +147,11 @@
     if (!raw || typeof raw !== 'object') return null;
     const c = raw.card && typeof raw.card === 'object' && !Array.isArray(raw.card) ? raw.card : raw;
     const front = firstString(c.front, c.question, c.term, c.source, c.word, c.prompt);
+    if (!front) return null;
+    const quiz = quizCardFrom(c, front);
+    if (quiz) return quiz;
     const back = firstString(c.back, c.answer, c.definition, c.translation, c.target, c.solution);
-    if (!front || !back) return null;
+    if (!back) return null;
     return {
       type: firstString(c.type, raw.type) || 'normal_card',
       front: front,
@@ -83,9 +163,11 @@
     if (!raw || typeof raw !== 'object') return [];
     if (Array.isArray(raw)) return raw;
     if (Array.isArray(raw.cards)) return raw.cards;
+    if (Array.isArray(raw.questions)) return raw.questions;
     if (Array.isArray(raw.card)) return raw.card;
     if (raw.card && typeof raw.card === 'object') return [raw.card];
     if (raw.deck && typeof raw.deck === 'object' && Array.isArray(raw.deck.cards)) return raw.deck.cards;
+    if (raw.deck && typeof raw.deck === 'object' && Array.isArray(raw.deck.questions)) return raw.deck.questions;
     if (looksLikeCard(raw)) return [raw];
     return [];
   }
@@ -104,6 +186,7 @@
       description: description,
       langFront: langFront || 'de',
       langBack: langBack || 'en',
+      kind: cards.every(function (card) { return card.type === 'quiz_card'; }) ? 'quiz' : 'cards',
       cards: cards
     };
   }
@@ -168,6 +251,19 @@
       name: String(deck.name || ''),
       description: String(deck.description || ''),
       cards: (deck.cards || []).map(function (card) {
+        if (card.type === 'quiz_card' && Array.isArray(card.options) && card.options.length >= 2) {
+          const answers = {};
+          card.options.forEach(function (option, index) {
+            answers[String.fromCharCode(65 + index)] = String(option == null ? '' : option);
+          });
+          const correctIndex = Math.max(0, Math.min(card.options.length - 1, Number(card.correctIndex) || 0));
+          return {
+            type: 'quiz_card',
+            question: String(card.front != null ? card.front : (card.question || '')),
+            answers: answers,
+            correct: String.fromCharCode(65 + correctIndex)
+          };
+        }
         return {
           type: card.type || 'normal_card',
           question: String(card.question != null ? card.question : (card.front || '')),
@@ -179,6 +275,22 @@
 
   function deckToJson(deck) {
     const serialized = serializeDeck(deck);
+    if ((deck.cards || []).length && (deck.cards || []).every(function (card) { return card.type === 'quiz_card'; })) {
+      return {
+        deck: {
+          name: serialized.name,
+          description: serialized.description,
+          type: 'quiz'
+        },
+        questions: serialized.cards.map(function (card) {
+          return {
+            question: card.question,
+            answers: card.answers,
+            correct: card.correct
+          };
+        })
+      };
+    }
     return {
       deck: {
         name: serialized.name,

@@ -1,4 +1,4 @@
-# LUBI's Flashcards
+# LUBI's Flashcards v30
 
 A small, offline-capable flashcard app: your questions in, your answers learned.
 No account is required, no tracking, and everything works locally on your device.

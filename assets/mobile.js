@@ -56,7 +56,7 @@
       testModeQuizDesc: 'Drei Antworten zur Auswahl. Das Ergebnis gibt es erst am Ende.',
       testQuizInstruction: 'Wähle A, B oder C. Ob es richtig ist, erfährst du erst am Ende.',
       promptKindCards: 'Lernkarten',
-      promptKindQuiz: 'Quiz A/B/C',
+      promptKindQuiz: 'Quiz',
     },
     en: {
       installTitle: "Get the app on this device",
@@ -108,7 +108,7 @@
       testModeQuizDesc: 'Three answers to choose from. The result appears only at the end.',
       testQuizInstruction: 'Choose A, B or C. You only find out at the end whether you were right.',
       promptKindCards: 'Flashcards',
-      promptKindQuiz: 'Quiz A/B/C',
+      promptKindQuiz: 'Quiz',
     },
     zh: {
       installTitle: "安装到设备",
@@ -160,7 +160,7 @@
       testModeQuizDesc: '三选一。结果只在最后显示。',
       testQuizInstruction: '选择 A、B 或 C。是否正确只在最后揭晓。',
       promptKindCards: '学习卡片',
-      promptKindQuiz: '测验 A/B/C',
+      promptKindQuiz: '测验',
     },
     es: {
       installTitle: "Instalar en este dispositivo",
@@ -212,7 +212,7 @@
       testModeQuizDesc: 'Tres respuestas para elegir. El resultado se muestra al final.',
       testQuizInstruction: 'Elige A, B o C. Sabrás si acertaste solo al final.',
       promptKindCards: 'Tarjetas',
-      promptKindQuiz: 'Quiz A/B/C',
+      promptKindQuiz: 'Quiz',
     },
     fr: {
       installTitle: "Installer sur cet appareil",      installText: "Ouvre LUBI's Flashcards depuis l'écran d'accueil, sans barre du navigateur et hors ligne.",
@@ -264,7 +264,7 @@
       testModeQuizDesc: 'Trois réponses au choix. Le résultat seulement à la fin.',
       testQuizInstruction: 'Choisis A, B ou C. Tu sauras si c’est juste seulement à la fin.',
       promptKindCards: 'Cartes',
-      promptKindQuiz: 'Quiz A/B/C',
+      promptKindQuiz: 'Quiz',
     },
     it: {
       installTitle: "Installa sul dispositivo",
@@ -316,7 +316,7 @@
       testModeQuizDesc: 'Tre risposte tra cui scegliere. Il risultato solo alla fine.',
       testQuizInstruction: 'Scegli A, B o C. Saprai se è giusto solo alla fine.',
       promptKindCards: 'Carte',
-      promptKindQuiz: 'Quiz A/B/C',
+      promptKindQuiz: 'Quiz',
     },
     tr: {
       installTitle: "Cihaza uygulama olarak ekle",
@@ -368,7 +368,7 @@
       testModeQuizDesc: 'Üç cevap seçeneği. Sonuç yalnızca en sonda.',
       testQuizInstruction: 'A, B veya C seç. Doğru olup olmadığını ancak en sonda görürsün.',
       promptKindCards: 'Kartlar',
-      promptKindQuiz: 'Quiz A/B/C',
+      promptKindQuiz: 'Quiz',
     }
   };
 

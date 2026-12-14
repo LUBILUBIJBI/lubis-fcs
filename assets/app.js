@@ -126,6 +126,14 @@
     return plural(n, 'oneDeck', 'deckCount', { n: n });
   }
 
+  function quizzesLabel(n) {
+    return plural(n, 'oneQuiz', 'quizCount', { n: n });
+  }
+
+  function questionsLabel(n) {
+    return plural(n, 'oneQuestion', 'questionsCount', { n: n });
+  }
+
   function unitsLabel(n) {
     return plural(n, 'oneUnit', 'unitsCount', { n: n });
   }
@@ -409,6 +417,17 @@
     return { id: KK.uid('card'), type: 'normal_card', front: '', back: '' };
   }
 
+  function blankQuizCard() {
+    return {
+      id: KK.uid('card'),
+      type: 'quiz_card',
+      front: '',
+      back: '',
+      options: ['', '', ''],
+      correctIndex: 0
+    };
+  }
+
   function clone(value) {
     return JSON.parse(JSON.stringify(value));
   }
@@ -430,6 +449,14 @@
     return (deck.cards || []).filter(function (card) {
       return String(card.front || '').trim() && String(card.back || '').trim();
     }).length;
+  }
+
+  function isQuizDeck(deck) {
+    if (!deck) return false;
+    if (deck.kind === 'quiz') return true;
+    return (deck.cards || []).length > 0 && (deck.cards || []).every(function (card) {
+      return card.type === 'quiz_card';
+    });
   }
 
   function totalCards() {
@@ -488,13 +515,26 @@
       id: KK.uid('deck'),
       name: uniqueDeckName(raw.name),
       description: raw.description || '',
+      kind: raw.kind || 'cards',
       createdAt: now,
       updatedAt: now,
       progress: null,
       cards: (raw.cards || []).map(function (card) {
+        const type = card.type || 'normal_card';
+        if (type === 'quiz_card' && Array.isArray(card.options) && card.options.length >= 2) {
+          const correctIndex = Math.max(0, Math.min(card.options.length - 1, Number(card.correctIndex) || 0));
+          return {
+            id: KK.uid('card'),
+            type: 'quiz_card',
+            front: String(card.front || '').trim(),
+            back: String(card.options[correctIndex] || card.back || '').trim(),
+            options: card.options.map(function (option) { return String(option || '').trim(); }),
+            correctIndex: correctIndex
+          };
+        }
         return {
           id: KK.uid('card'),
-          type: card.type || 'normal_card',
+          type: type,
           front: String(card.front || '').trim(),
           back: String(card.back || '').trim()
         };
@@ -732,6 +772,13 @@
       testWrongBtn: $('#testWrongBtn'),
       testQuiz: $('#testQuiz'),
       testQuizOptions: $('#testQuizOptions'),
+      quizGrid: $('#quizGrid'),
+      quizCountLabel: $('#quizCountLabel'),
+      quizCreateName: $('#quizCreateName'),
+      quizCreateJson: $('#quizCreateJson'),
+      quizCreateStatus: $('#quizCreateStatus'),
+      quizCreateBtn: $('#quizCreateBtn'),
+      quizCreateExampleBtn: $('#quizCreateExampleBtn'),
       testFeedback: $('#testFeedback'),
       scoreRing: $('#scoreRing'),
       scoreValue: $('#scoreValue'),
@@ -749,6 +796,14 @@
       editorCardCount: $('#editorCardCountMeta'),
       editorSavedBadge: $('#editorSavedBadge'),
       deleteDeckBtn: $('#deleteDeckBtn'),
+      editorQuizHint: $('#editorQuizHint'),
+      editorEyebrow: $('#editorEyebrow'),
+      editorDetailsTitle: $('#editorDetailsTitle'),
+      editorNameLabel: $('#editorNameLabel'),
+      saveDeckTopBtn: $('#saveDeckTopBtn'),
+      saveDeckBottomBtn: $('#saveDeckBottomBtn'),
+      editorCardsTitle: $('#editorCardsTitle'),
+      editorAddCardLabel: $('#editorAddCardLabel'),
       cardEditorList: $('#cardEditorList'),
       importPreview: $('#importPreview'),
       importSummary: $('#importSummary'),
@@ -920,6 +975,7 @@
       check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>',
       flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4.4 0 7-2.8 7-6.5 0-3-1.8-5.3-4.1-7.4-.6 2-1.7 3-2.9 3.5.2-3.1-1.1-6.2-3.5-8.1.1 3.3-1.6 5.1-2.8 7.2C5 12.4 5 14.1 5 15.5 5 19.2 7.6 22 12 22Z"/></svg>',
       book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5Z"/></svg>',
+      quiz: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 9.5a1.8 1.8 0 1 1 3 1.3c-.7.6-1.3 1-1.3 2"/><path d="M9.7 15.4h.01"/><path d="M15.5 10.5v3M14 12h3"/></svg>',
       edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z"/></svg>',
       download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
       trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>',
@@ -944,71 +1000,101 @@
   function renderLibrary() {
     renderStats();
     renderDeckGrid();
-    if (els.deckCountLabel) els.deckCountLabel.textContent = decksLabel(state.decks.length);
+  }
+
+  function deckMatchesSearch(deck, query) {
+    if (!query) return true;
+    const haystack = [
+      deck.name,
+      deck.description,
+      (deck.cards || []).map(function (card) { return card.front + ' ' + card.back; }).join(' ')
+    ].join(' ').toLowerCase();
+    return haystack.indexOf(query) !== -1;
+  }
+
+  function deckCardMarkup(deck, colorIndex, quiz) {
+    const count = cardCount(deck);
+    const color = DECK_COLORS[Math.max(0, colorIndex) % DECK_COLORS.length];
+    const progress = deck.progress && deck.progress.total ? deck.progress : null;
+    const percent = progress ? Math.round((progress.mastered / progress.total) * 100) : 0;
+    const progressLabel = progress
+      ? t('lastRound', { mastered: progress.mastered, total: progress.total })
+      : t('notStudied');
+    const disabled = count ? '' : ' disabled';
+    const actions = quiz
+      ? [
+        '    <button class="btn" type="button" data-lubi-action="test-deck" data-id="' + deck.id + '"' + disabled + '>' + escape(t('testStart')) + '</button>',
+        '    <button class="btn btn--ghost" type="button" data-lubi-action="edit-deck" data-id="' + deck.id + '">' + escape(t('edit')) + '</button>'
+      ].join('')
+      : [
+        '    <button class="btn" type="button" data-lubi-action="study-deck" data-id="' + deck.id + '"' + disabled + '>' + escape(t('learn')) + '</button>',
+        '    <button class="btn btn--ghost" type="button" data-lubi-action="test-deck" data-id="' + deck.id + '"' + disabled + '>' + escape(t('test')) + '</button>'
+      ].join('');
+    return [
+      '<article class="deck-card' + (quiz ? ' deck-card--quiz' : '') + '" style="--deck-color:' + color + '">',
+      '  <div class="deck-card__top">',
+      '    <span class="deck-card__icon">' + icon(quiz ? 'quiz' : 'book') + '</span>',
+      '    <div class="deck-card__menu">',
+      '      <button class="icon-btn" type="button" data-lubi-action="edit-deck" data-id="' + deck.id + '" title="' + escape(t('edit')) + '" aria-label="' + escape(t('edit')) + '">' + icon('edit') + '</button>',
+      '      <button class="icon-btn" type="button" data-lubi-action="export-deck" data-id="' + deck.id + '" title="' + escape(t('export')) + '" aria-label="' + escape(t('export')) + '">' + icon('download') + '</button>',
+      '      <button class="icon-btn icon-btn--danger" type="button" data-lubi-action="delete-deck-from-card" data-id="' + deck.id + '" title="' + escape(t('delete')) + '" aria-label="' + escape(t('delete')) + '">' + icon('trash') + '</button>',
+      '    </div>',
+      '  </div>',
+      '  <h3>' + escape(deck.name) + '</h3>',
+      '  <p class="deck-card__meta">' + escape(quiz ? questionsLabel(count) : cardsLabel(count)) + '</p>',
+      '  <div class="deck-card__progress">',
+      '    <div class="deck-card__progress-head"><span>' + escape(progressLabel) + '</span><span>' + percent + '%</span></div>',
+      '    <div class="progress-track"><div class="progress-track__bar" style="width:' + percent + '%"></div></div>',
+      '  </div>',
+      '  <div class="deck-card__actions">',
+      actions,
+      '  </div>',
+      '</article>'
+    ].join('');
   }
 
   function renderDeckGrid() {
     const query = String(ui.search || '').trim().toLowerCase();
     const filtered = state.decks.filter(function (deck) {
-      if (!query) return true;
-      const haystack = [
-        deck.name,
-        deck.description,
-        (deck.cards || []).map(function (card) { return card.front + ' ' + card.back; }).join(' ')
-      ].join(' ').toLowerCase();
-      return haystack.indexOf(query) !== -1;
+      return deckMatchesSearch(deck, query);
     });
+    const normalAll = state.decks.filter(function (deck) { return !isQuizDeck(deck); });
+    const quizAll = state.decks.filter(isQuizDeck);
+    const normal = filtered.filter(function (deck) { return !isQuizDeck(deck); });
+    const quizzes = filtered.filter(isQuizDeck);
 
-    if (!state.decks.length) {
-      els.deckGrid.innerHTML = emptyStateMarkup(t('emptyTitle'), t('emptyText'), t('emptyAction'), true);
-      return;
-    }
-    if (!filtered.length) {
-      els.deckGrid.innerHTML = emptyStateMarkup(t('noResultsTitle'), t('noResultsText'), '', false);
-      return;
+    if (els.deckCountLabel) els.deckCountLabel.textContent = decksLabel(normalAll.length);
+    if (els.quizCountLabel) els.quizCountLabel.textContent = quizzesLabel(quizAll.length);
+
+    if (!normalAll.length) {
+      els.deckGrid.innerHTML = emptyStateMarkup(t('emptyTitle'), t('emptyText'), t('emptyAction'), true, 'new-deck', 'cards');
+    } else if (!normal.length) {
+      els.deckGrid.innerHTML = emptyStateMarkup(t('noResultsTitle'), t('noResultsText'), '', false, '', 'cards');
+    } else {
+      els.deckGrid.innerHTML = normal.map(function (deck) {
+        return deckCardMarkup(deck, state.decks.indexOf(deck), false);
+      }).join('');
     }
 
-    els.deckGrid.innerHTML = filtered.map(function (deck) {
-      const count = cardCount(deck);
-      const color = DECK_COLORS[state.decks.indexOf(deck) % DECK_COLORS.length];
-      const progress = deck.progress && deck.progress.total ? deck.progress : null;
-      const percent = progress ? Math.round((progress.mastered / progress.total) * 100) : 0;
-      const progressLabel = progress
-        ? t('lastRound', { mastered: progress.mastered, total: progress.total })
-        : t('notStudied');
-      const disabled = count ? '' : ' disabled';
-      return [
-        '<article class="deck-card" style="--deck-color:' + color + '">',
-        '  <div class="deck-card__top">',
-        '    <span class="deck-card__icon">' + icon('book') + '</span>',
-        '    <div class="deck-card__menu">',
-        '      <button class="icon-btn" type="button" data-lubi-action="edit-deck" data-id="' + deck.id + '" title="' + escape(t('edit')) + '" aria-label="' + escape(t('edit')) + '">' + icon('edit') + '</button>',
-        '      <button class="icon-btn" type="button" data-lubi-action="export-deck" data-id="' + deck.id + '" title="' + escape(t('export')) + '" aria-label="' + escape(t('export')) + '">' + icon('download') + '</button>',
-        '      <button class="icon-btn icon-btn--danger" type="button" data-lubi-action="delete-deck-from-card" data-id="' + deck.id + '" title="' + escape(t('delete')) + '" aria-label="' + escape(t('delete')) + '">' + icon('trash') + '</button>',
-        '    </div>',
-        '  </div>',
-        '  <h3>' + escape(deck.name) + '</h3>',
-        '  <p class="deck-card__meta">' + escape(cardsLabel(count)) + '</p>',
-        '  <div class="deck-card__progress">',
-        '    <div class="deck-card__progress-head"><span>' + escape(progressLabel) + '</span><span>' + percent + '%</span></div>',
-        '    <div class="progress-track"><div class="progress-track__bar" style="width:' + percent + '%"></div></div>',
-        '  </div>',
-        '  <div class="deck-card__actions">',
-        '    <button class="btn" type="button" data-lubi-action="study-deck" data-id="' + deck.id + '"' + disabled + '>' + escape(t('learn')) + '</button>',
-        '    <button class="btn btn--ghost" type="button" data-lubi-action="test-deck" data-id="' + deck.id + '"' + disabled + '>' + escape(t('test')) + '</button>',
-        '  </div>',
-        '</article>'
-      ].join('');
-    }).join('');
+    if (!els.quizGrid) return;
+    if (!quizAll.length) {
+      els.quizGrid.innerHTML = emptyStateMarkup(t('quizEmptyTitle'), t('quizEmptyText'), t('quizEmptyAction'), true, 'new-quiz', 'quiz');
+    } else if (!quizzes.length) {
+      els.quizGrid.innerHTML = emptyStateMarkup(t('noResultsTitle'), t('noResultsText'), '', false, '', 'quiz');
+    } else {
+      els.quizGrid.innerHTML = quizzes.map(function (deck) {
+        return deckCardMarkup(deck, state.decks.indexOf(deck), true);
+      }).join('');
+    }
   }
 
-  function emptyStateMarkup(title, text, actionLabel, withAction) {
+  function emptyStateMarkup(title, text, actionLabel, withAction, action, iconName) {
     return [
       '<div class="empty-state" style="grid-column:1/-1">',
-      '  <span class="empty-state__art">' + icon('cards') + '</span>',
+      '  <span class="empty-state__art">' + icon(iconName || 'cards') + '</span>',
       '  <h3>' + escape(title) + '</h3>',
       '  <p>' + escape(text) + '</p>',
-      withAction && actionLabel ? '  <button class="btn btn--primary" type="button" data-lubi-action="new-deck">' + escape(actionLabel) + '</button>' : '',
+      withAction && actionLabel ? '  <button class="btn btn--primary" type="button" data-lubi-action="' + escape(action || 'new-deck') + '">' + escape(actionLabel) + '</button>' : '',
       '</div>'
     ].join('');
   }
@@ -1016,9 +1102,10 @@
   async function deleteDeckById(id) {
     const deck = deckById(id);
     if (!deck) return;
+    const quizDeck = deck.kind === 'quiz';
     const ok = await UI.confirm({
-      title: t('deleteDeckTitle'),
-      message: t('deleteDeckText', { name: deck.name }),
+      title: t(quizDeck ? 'deleteDeckTitleQuiz' : 'deleteDeckTitle'),
+      message: t(quizDeck ? 'deleteDeckTextQuiz' : 'deleteDeckText', { name: deck.name }),
       confirmText: t('deleteDeckConfirm'),
       cancelText: t('cancel'),
       danger: true
@@ -1029,7 +1116,7 @@
     if (ui.studyDeckId === id) resetStudy();
     saveState();
     renderLibrary();
-    UI.toast(t('deckDeleted'));
+    UI.toast(t(quizDeck ? 'deckDeletedQuiz' : 'deckDeleted'));
   }
 
   /* ======================================================================
@@ -1314,6 +1401,7 @@
       return;
     }
     ui.testSettings.selected = [id];
+    if (isQuizDeck(deck)) ui.testSettings.mode = 'quiz';
     resetTest();
     showView('test');
   }
@@ -1483,11 +1571,11 @@
       if (limit > 0) pool = pool.slice(0, limit);
     }
     const questions = pool.map(function (entry) {
-      const direction = ui.testSettings.direction === 'mixed'
+      const direction = mode === 'quiz' ? 'front' : (ui.testSettings.direction === 'mixed'
         ? (Math.random() < 0.5 ? 'front' : 'back')
-        : ui.testSettings.direction;
+        : ui.testSettings.direction);
       const frontSide = direction !== 'back';
-      return {
+      const question = {
         deckId: entry.deck.id,
         deckName: entry.deck.name,
         cardId: entry.card.id,
@@ -1497,6 +1585,14 @@
         prompt: frontSide ? entry.card.front : entry.card.back,
         answer: frontSide ? entry.card.back : entry.card.front
       };
+      if (entry.card.type === 'quiz_card' && Array.isArray(entry.card.options) && entry.card.options.length >= 2) {
+        const correctIndex = Math.max(0, Math.min(entry.card.options.length - 1, Number(entry.card.correctIndex) || 0));
+        question.options = entry.card.options.slice();
+        question.correctIndex = correctIndex;
+        question.prompt = entry.card.front;
+        question.answer = entry.card.options[correctIndex];
+      }
+      return question;
     });
     if (mode === 'quiz') buildQuizOptions(questions);
     ui.testResult = null;
@@ -1504,8 +1600,8 @@
     renderTest();
   }
 
-  // Baut für jede Frage drei Antwortoptionen (A/B/C). Die falschen Optionen
-  // kommen aus den anderen Karten, damit sie plausibel bleiben.
+  // Baut für jede Frage drei Antwortoptionen (A/B/C). Eigene Antworten aus
+  // dem Quiz-JSON bleiben erhalten; fehlende Optionen kommen aus anderen Karten.
   function buildQuizOptions(questions) {
     const pool = [];
     questions.forEach(function (question) {
@@ -1514,8 +1610,17 @@
     });
     questions.forEach(function (question) {
       const answer = String(question.answer || '').trim();
+      if (Array.isArray(question.options) && question.options.length >= 2) {
+        question.options = question.options.map(function (option) { return String(option || '').trim(); });
+        if (typeof question.correctIndex !== 'number' || question.correctIndex < 0 || question.correctIndex >= question.options.length) {
+          question.correctIndex = Math.max(0, question.options.indexOf(answer));
+        }
+        return;
+      }
       const distractors = KK.shuffleArray(pool.filter(function (item) { return item !== answer; })).slice(0, 2);
       question.options = KK.shuffleArray([answer].concat(distractors));
+      question.correctIndex = question.options.indexOf(answer);
+      if (question.correctIndex < 0) question.correctIndex = 0;
     });
   }
 
@@ -1724,11 +1829,14 @@
     if (!question) return;
     const chosen = (question.options || [])[optionIndex];
     if (typeof chosen !== 'string') return;
+    const correct = typeof question.correctIndex === 'number'
+      ? optionIndex === question.correctIndex
+      : chosen === question.answer;
     test.answers.push({
       question: question,
       userAnswer: chosen,
       skipped: false,
-      correct: chosen === question.answer
+      correct: correct
     });
     if (test.index >= test.questions.length - 1) {
       finishTest();
@@ -2365,6 +2473,95 @@
   }
 
   /* ======================================================================
+     Quiz erstellen (eigener Bereich unterhalb der Lektionen)
+     ====================================================================== */
+  function scrollToQuizCreate() {
+    UI.closeModal('aiModal');
+    UI.closeModal('importModal');
+    if (ui.view !== 'library') showView('library');
+    else renderLibrary();
+    setTimeout(function () {
+      const section = document.getElementById('quizLibrary');
+      if (section && section.scrollIntoView) {
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 90);
+  }
+
+  function scrollToQuizJson(focus) {
+    UI.closeModal('aiModal');
+    UI.closeModal('importModal');
+    if (ui.view !== 'library') showView('library');
+    else renderLibrary();
+    setTimeout(function () {
+      const section = document.getElementById('quizCreate');
+      if (section && section.tagName === 'DETAILS') section.open = true;
+      if (section && section.scrollIntoView) {
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      if (focus && els.quizCreateJson) {
+        try { els.quizCreateJson.focus({ preventScroll: true }); } catch (_) { els.quizCreateJson.focus(); }
+      }
+    }, 90);
+  }
+
+  function insertQuizExample() {
+    if (!els.quizCreateJson) return;
+    els.quizCreateJson.value = JSON.stringify(buildQuizFormatExample(), null, 2);
+    if (els.quizCreateStatus) {
+      els.quizCreateStatus.textContent = '';
+      els.quizCreateStatus.className = 'quiz-create__status';
+    }
+    try { els.quizCreateJson.focus(); } catch (_) {}
+  }
+
+  function createQuizFromInput() {
+    if (!els.quizCreateJson) return;
+    const text = els.quizCreateJson.value.trim();
+    if (!text) {
+      UI.toast(t('quizCreateEmpty'), 'error');
+      return;
+    }
+    let decks;
+    try {
+      decks = KK.parseJsonToDecks(text, (els.quizCreateName && els.quizCreateName.value.trim()) || 'Quiz');
+    } catch (err) {
+      if (els.quizCreateStatus) {
+        els.quizCreateStatus.textContent = t('quizCreateInvalid');
+        els.quizCreateStatus.className = 'quiz-create__status is-error';
+      }
+      UI.toast(t('quizCreateInvalid'), 'error');
+      return;
+    }
+    const quizDecks = decks.filter(function (deck) {
+      return (deck.cards || []).some(function (card) { return card.type === 'quiz_card'; });
+    });
+    if (!quizDecks.length) {
+      if (els.quizCreateStatus) {
+        els.quizCreateStatus.textContent = t('quizCreateInvalid');
+        els.quizCreateStatus.className = 'quiz-create__status is-error';
+      }
+      UI.toast(t('quizCreateInvalid'), 'error');
+      return;
+    }
+    const customName = els.quizCreateName ? els.quizCreateName.value.trim() : '';
+    if (customName && quizDecks.length === 1) quizDecks[0].name = customName;
+    quizDecks.forEach(function (raw) {
+      state.decks.push(makeDeckFromImport(raw));
+    });
+    saveState();
+    if (els.quizCreateStatus) {
+      els.quizCreateStatus.textContent = t('quizCreateSuccess', { name: quizDecks.length === 1 ? quizDecks[0].name : decksLabel(quizDecks.length) });
+      els.quizCreateStatus.className = 'quiz-create__status is-success';
+    }
+    if (els.quizCreateName) els.quizCreateName.value = '';
+    els.quizCreateJson.value = '';
+    renderLibrary();
+    UI.toast(t('quizCreateSuccess', { name: quizDecks.length === 1 ? quizDecks[0].name : decksLabel(quizDecks.length) }), 'success');
+    scrollToQuizCreate(false);
+  }
+
+  /* ======================================================================
      AI-Prompt
      ====================================================================== */
   function bindAiEvents() {
@@ -2401,6 +2598,24 @@
     };
   }
 
+  function buildQuizFormatExample() {
+    return {
+      deck: { name: 'Quiz – Unit 1', type: 'quiz' },
+      questions: [
+        {
+          question: 'die Neugier',
+          answers: { A: 'curiosity', B: 'the moment', C: 'the fear' },
+          correct: 'A'
+        },
+        {
+          question: 'der Augenblick',
+          answers: { A: 'the past', B: 'the moment', C: 'the noise' },
+          correct: 'B'
+        }
+      ]
+    };
+  }
+
   const PROMPT_FORMAT = [
     '{',
     '  "deck": {',
@@ -2408,6 +2623,19 @@
     '  },',
     '  "cards": [',
     '    { "type": "normal_card", "question": "die Neugier", "answer": "curiosity" }',
+    '  ]',
+    '}'
+  ];
+
+  const QUIZ_PROMPT_FORMAT = [
+    '{',
+    '  "deck": { "name": "Quiz – Unit 1", "type": "quiz" },',
+    '  "questions": [',
+    '    {',
+    '      "question": "die Neugier",',
+    '      "answers": { "A": "curiosity", "B": "the moment", "C": "the fear" },',
+    '      "correct": "A"',
+    '    }',
     '  ]',
     '}'
   ];
@@ -2668,23 +2896,162 @@
   };
 
   // Extra rules that turn the card prompt into a multiple-choice quiz prompt.
-  // The app builds the A/B/C options from the other cards, so the AI only
-  // needs to produce short, clearly different answers.
+  // Quiz questions carry their own A/B/C answers and the correct letter.
   const QUIZ_ADDENDUM = {
-    de: ['', 'Zusatz für den Quiz-Modus (A/B/C):', '- Schreibe kurze, eindeutige Antworten (höchstens 3 Wörter).', '- Liefere mindestens 6 Karten, damit drei Antwortoptionen möglich sind.', '- Die Antworten müssen sich klar voneinander unterscheiden.'],
-    en: ['', 'Extra rules for quiz mode (A/B/C):', '- Keep answers short and unambiguous (three words max).', '- Provide at least 6 cards so three answer options can be built.', '- Answers must be clearly different from each other.'],
-    zh: ['', '测验模式（A/B/C）附加规则：', '- 答案要简短明确（最多三个词）。', '- 至少提供 6 张卡片，才能生成三个选项。', '- 答案之间必须明显不同。'],
-    es: ['', 'Reglas extra para el modo quiz (A/B/C):', '- Respuestas cortas y claras (máximo tres palabras).', '- Al menos 6 tarjetas para poder crear tres opciones.', '- Las respuestas deben diferenciarse claramente.'],
-    fr: ['', 'Règles supplémentaires pour le mode quiz (A/B/C) :', '- Des réponses courtes et sans ambiguïté (trois mots maximum).', '- Au moins 6 cartes pour pouvoir proposer trois options.', '- Les réponses doivent être clairement différentes.'],
-    it: ['', 'Regole extra per la modalità quiz (A/B/C):', '- Risposte brevi e senza ambiguità (massimo tre parole).', '- Almeno 6 carte per poter creare tre opzioni.', '- Le risposte devono essere chiaramente diverse.'],
-    tr: ['', 'Quiz modu (A/B/C) için ek kurallar:', '- Kısa ve net cevaplar yaz (en fazla üç kelime).', '- Üç seçenek oluşabilmesi için en az 6 kart ver.', '- Cevaplar birbirinden açıkça farklı olmalı.'],
-    pt: ['', 'Regras extras para o modo quiz (A/B/C):', '- Respostas curtas e claras (no máximo três palavras).', '- Pelo menos 6 cartões para gerar três opções.', '- As respostas devem ser claramente diferentes.'],
-    ru: ['', 'Дополнительные правила для режима викторины (A/B/C):', '- Короткие и однозначные ответы (не более трёх слов).', '- Не менее 6 карточек, чтобы можно было создать три варианта.', '- Ответы должны явно отличаться друг от друга.'],
-    ar: ['', 'قواعد إضافية لوضع الاختبار (A/B/C):', '- إجابات قصيرة وواضحة (ثلاث كلمات كحد أقصى).', '- ست بطاقات على الأقل حتى يمكن إنشاء ثلاثة خيارات.', '- يجب أن تكون الإجابات مختلفة بوضوح.'],
-    hi: ['', 'क्विज़ मोड (A/B/C) के लिए अतिरिक्त नियम:', '- छोटे और स्पष्ट उत्तर लिखें (अधिकतम तीन शब्द)।', '- कम से कम 6 कार्ड दें ताकि तीन विकल्प बन सकें।', '- उत्तर एक-दूसरे से स्पष्ट रूप से अलग हों।'],
-    id: ['', 'Aturan tambahan untuk mode kuis (A/B/C):', '- Jawaban singkat dan jelas (maksimal tiga kata).', '- Minimal 6 kartu agar tiga pilihan bisa dibuat.', '- Jawaban harus jelas berbeda satu sama lain.'],
-    ja: ['', 'クイズモード（A/B/C）の追加ルール：', '- 答えは短く明確に（最大3語）。', '- 3つの選択肢を作れるよう、カードは6枚以上。', '- 答え同士ははっきり違う内容にする。'],
-    ko: ['', '퀴즈 모드(A/B/C) 추가 규칙:', '- 답은 짧고 분명하게 (최대 세 단어).', '- 세 개의 선택지를 만들 수 있도록 카드를 최소 6장 제공.', '- 답들은 서로 확실히 달라야 합니다.']
+    de: [
+      '', 'Wichtig: Für den Quiz-Modus gilt dieses JSON-Format (nicht das Format oben):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Regeln für den Quiz-Modus:',
+      '- Jede Frage hat genau drei Antworten A, B und C.',
+      '- "correct" enthält nur den Buchstaben der richtigen Antwort.',
+      '- Die falschen Antworten müssen plausibel, aber klar falsch sein.',
+      '- Eine Frage pro Eintrag, keine Nummerierung.',
+      '- Keine zusätzlichen Felder, kein Markdown, keine Erklärung.'
+    ],
+    en: [
+      '', 'Important: quiz mode uses this JSON format (not the format above):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Quiz rules:',
+      '- Every question has exactly three answers A, B and C.',
+      '- "correct" contains only the letter of the right answer.',
+      '- The wrong answers must be plausible but clearly wrong.',
+      '- One question per entry, no numbering.',
+      '- No extra fields, no Markdown, no explanation.'
+    ],
+    zh: [
+      '', '重要：测验模式使用以下 JSON 格式（不是上面的格式）：',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      '测验规则：',
+      '- 每道题必须有 A、B、C 三个答案。',
+      '- "correct" 只填正确选项的字母。',
+      '- 错误答案要合理但必须明确错误。',
+      '- 每个条目一道题，不编号。',
+      '- 不要额外字段，不要 Markdown，不要解释。'
+    ],
+    es: [
+      '', 'Importante: el modo quiz usa este formato JSON (no el formato de arriba):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Reglas del quiz:',
+      '- Cada pregunta tiene exactamente tres respuestas A, B y C.',
+      '- "correct" contiene solo la letra de la respuesta correcta.',
+      '- Las respuestas incorrectas deben ser plausibles pero claramente falsas.',
+      '- Una pregunta por entrada, sin numeración.',
+      '- Sin campos extra, sin Markdown, sin explicación.'
+    ],
+    fr: [
+      '', 'Important : le mode quiz utilise ce format JSON (pas le format ci-dessus) :',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Règles du quiz :',
+      '- Chaque question a exactement trois réponses A, B et C.',
+      '- "correct" contient uniquement la lettre de la bonne réponse.',
+      '- Les mauvaises réponses doivent être plausibles mais clairement fausses.',
+      '- Une question par entrée, sans numérotation.',
+      '- Aucun champ supplémentaire, aucun Markdown, aucune explication.'
+    ],
+    it: [
+      '', 'Importante: la modalità quiz usa questo formato JSON (non il formato qui sopra):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Regole del quiz:',
+      '- Ogni domanda ha esattamente tre risposte A, B e C.',
+      '- "correct" contiene solo la lettera della risposta giusta.',
+      '- Le risposte sbagliate devono essere plausibili ma chiaramente false.',
+      '- Una domanda per voce, senza numerazione.',
+      '- Nessun campo extra, nessun Markdown, nessuna spiegazione.'
+    ],
+    tr: [
+      '', 'Önemli: quiz modu bu JSON biçimini kullanır (yukarıdaki biçimi değil):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Quiz kuralları:',
+      '- Her soruda tam olarak üç cevap olmalı: A, B ve C.',
+      '- "correct" yalnızca doğru cevabın harfini içerir.',
+      '- Yanlış cevaplar mantıklı ama açıkça yanlış olmalı.',
+      '- Her girişte bir soru, numaralandırma yok.',
+      '- Ek alan yok, Markdown yok, açıklama yok.'
+    ],
+    pt: [
+      '', 'Importante: o modo quiz usa este formato JSON (não o formato acima):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Regras do quiz:',
+      '- Cada pergunta tem exatamente três respostas A, B e C.',
+      '- "correct" contém apenas a letra da resposta correta.',
+      '- As respostas erradas devem ser plausíveis, mas claramente falsas.',
+      '- Uma pergunta por item, sem numeração.',
+      '- Sem campos extras, sem Markdown, sem explicação.'
+    ],
+    ru: [
+      '', 'Важно: режим викторины использует этот формат JSON (не формат выше):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Правила викторины:',
+      '- У каждого вопроса ровно три ответа: A, B и C.',
+      '- "correct" содержит только букву правильного ответа.',
+      '- Неправильные ответы должны быть правдоподобными, но явно неверными.',
+      '- Один вопрос на запись, без нумерации.',
+      '- Никаких дополнительных полей, Markdown и объяснений.'
+    ],
+    ar: [
+      '', 'مهم: يستخدم وضع الاختبار تنسيق JSON التالي (وليس التنسيق أعلاه):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'قواعد الاختبار:',
+      '- لكل سؤال ثلاثة إجابات بالضبط: A وB وC.',
+      '- يحتوي "correct" على حرف الإجابة الصحيحة فقط.',
+      '- يجب أن تكون الإجابات الخاطئة معقولة لكن خاطئة بوضوح.',
+      '- سؤال واحد لكل عنصر، بدون ترقيم.',
+      '- لا حقول إضافية، لا Markdown، لا شرح.'
+    ],
+    hi: [
+      '', 'महत्वपूर्ण: क्विज़ मोड इस JSON प्रारूप का उपयोग करता है (ऊपर वाला प्रारूप नहीं):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'क्विज़ के नियम:',
+      '- हर प्रश्न के ठीक तीन उत्तर हों: A, B और C।',
+      '- "correct" में केवल सही उत्तर का अक्षर हो।',
+      '- गलत उत्तर विश्वसनीय पर स्पष्ट रूप से गलत हों।',
+      '- हर प्रविष्टि में एक प्रश्न, कोई क्रमांकन नहीं।',
+      '- कोई अतिरिक्त फ़ील्ड नहीं, Markdown नहीं, कोई व्याख्या नहीं।'
+    ],
+    id: [
+      '', 'Penting: mode kuis memakai format JSON ini (bukan format di atas):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'Aturan kuis:',
+      '- Setiap pertanyaan punya tepat tiga jawaban A, B, dan C.',
+      '- "correct" hanya berisi huruf jawaban yang benar.',
+      '- Jawaban salah harus masuk akal tetapi jelas salah.',
+      '- Satu pertanyaan per entri, tanpa penomoran.',
+      '- Tanpa kolom tambahan, tanpa Markdown, tanpa penjelasan.'
+    ],
+    ja: [
+      '', '重要：クイズモードでは次のJSON形式を使用します（上の形式ではありません）：',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      'クイズのルール：',
+      '- 各質問には A、B、C の3つの答えを必ず用意する。',
+      '- "correct" には正解の文字だけを入れる。',
+      '- 誤答はもっともらしいが、明確に間違いであること。',
+      '- 1項目につき1問、番号付けなし。',
+      '- 余計なフィールドなし、Markdownなし、説明なし。'
+    ],
+    ko: [
+      '', '중요: 퀴즈 모드에서는 다음 JSON 형식을 사용합니다 (위 형식이 아님):',
+      ...QUIZ_PROMPT_FORMAT,
+      '',
+      '퀴즈 규칙:',
+      '- 각 질문에는 정확히 세 개의 답 A, B, C가 있어야 합니다.',
+      '- "correct"에는 정답의 글자만 넣습니다.',
+      '- 오답은 그럴듯하지만 분명히 틀려야 합니다.',
+      '- 항목마다 질문 하나, 번호 매기기 없음.',
+      '- 추가 필드 없음, Markdown 없음, 설명 없음.'
+    ]
   };
 
   function normalizePromptLang(lang) {
@@ -2709,14 +3076,21 @@
     if (!els.aiPromptText) return;
     const lang = normalizePromptLang(ui && ui.promptLang);
     const kind = ui && ui.promptKind === 'quiz' ? 'quiz' : 'cards';
+    const example = kind === 'quiz' ? buildQuizFormatExample() : buildFormatExample();
     els.aiPromptText.textContent = buildAiPrompt(lang, kind);
-    els.formatExample.textContent = JSON.stringify(buildFormatExample(), null, 2);
+    els.formatExample.textContent = JSON.stringify(example, null, 2);
+    const formatTitle = document.querySelector('.format-box h4');
+    const formatHint = document.querySelector('.format-box p');
+    if (formatTitle) formatTitle.textContent = t(kind === 'quiz' ? 'formatTitleQuiz' : 'formatTitle');
+    if (formatHint) formatHint.textContent = t(kind === 'quiz' ? 'formatHintQuiz' : 'formatHint');
     $$('[data-lubi-prompt-lang]').forEach(function (button) {
       button.classList.toggle('is-active', button.getAttribute('data-lubi-prompt-lang') === lang);
     });
     $$('[data-lubi-prompt-kind]').forEach(function (button) {
       button.classList.toggle('is-active', button.getAttribute('data-lubi-prompt-kind') === kind);
     });
+    const quizLink = document.getElementById('aiToQuizCreate');
+    if (quizLink) quizLink.hidden = kind !== 'quiz';
   }
 
   function copyPrompt() {
@@ -2746,7 +3120,8 @@
   }
 
   function downloadTemplate() {
-    UI.downloadText(JSON.stringify(buildFormatExample(), null, 2), t('templateName') + '.json', 'application/json;charset=utf-8');
+    const example = ui && ui.promptKind === 'quiz' ? buildQuizFormatExample() : buildFormatExample();
+    UI.downloadText(JSON.stringify(example, null, 2), t('templateName') + '.json', 'application/json;charset=utf-8');
     UI.toast(t('exported'));
   }
 
@@ -3194,9 +3569,22 @@
     deck.updatedAt = Number(deck.updatedAt) || fallbackTimestamp || Date.now();
     deck.progress = null;
     deck.cards = cards.map(function (card) {
+      const type = card.type || 'normal_card';
+      if (type === 'quiz_card' && Array.isArray(card.options) && card.options.length >= 2) {
+        const options = card.options.map(function (option) { return String(option == null ? '' : option).trim(); });
+        const correctIndex = Math.max(0, Math.min(options.length - 1, Number(card.correctIndex) || 0));
+        return {
+          id: card.id || KK.uid('card'),
+          type: 'quiz_card',
+          front: String(card.front != null ? card.front : (card.question || '')).trim(),
+          back: options[correctIndex] || String(card.back != null ? card.back : (card.answer || '')).trim(),
+          options: options,
+          correctIndex: correctIndex
+        };
+      }
       return {
         id: card.id || KK.uid('card'),
-        type: card.type || 'normal_card',
+        type: type,
         front: String(card.front != null ? card.front : (card.question || '')).trim(),
         back: String(card.back != null ? card.back : (card.answer || '')).trim()
       };
@@ -3439,6 +3827,24 @@
     showView('editor');
   }
 
+  function openNewQuiz() {
+    ui.editor = {
+      isNew: true,
+      originalId: null,
+      dirty: false,
+      draft: {
+        id: KK.uid('deck'),
+        name: '',
+        description: '',
+        kind: 'quiz',
+        createdAt: Date.now(),
+        progress: null,
+        cards: [blankQuizCard()]
+      }
+    };
+    showView('editor');
+  }
+
   function openDeckEditor(id) {
     const deck = deckById(id);
     if (!deck) return;
@@ -3448,10 +3854,19 @@
       dirty: false,
       draft: clone(deck)
     };
+    ui.editor.draft.kind = isQuizDeck(deck) ? 'quiz' : 'cards';
     if (!Array.isArray(ui.editor.draft.cards)) ui.editor.draft.cards = [];
     ui.editor.draft.cards.forEach(function (card) {
       if (!card.id) card.id = KK.uid('card');
       if (!card.type) card.type = 'normal_card';
+      if (card.type === 'quiz_card') {
+        if (!Array.isArray(card.options) || card.options.length < 2) {
+          card.options = [card.back || '', '', ''];
+        }
+        card.options = card.options.map(function (option) { return String(option == null ? '' : option); });
+        card.correctIndex = Math.max(0, Math.min(card.options.length - 1, Number(card.correctIndex) || 0));
+        card.back = card.options[card.correctIndex];
+      }
     });
     showView('editor');
   }
@@ -3462,33 +3877,70 @@
       return;
     }
     const draft = ui.editor.draft;
-    els.editorTitle.textContent = t(ui.editor.isNew ? 'editorTitleNew' : 'editorTitleEdit');
+    const isQuiz = draft.kind === 'quiz';
+    const titleKey = ui.editor.isNew
+      ? (isQuiz ? 'editorTitleNewQuiz' : 'editorTitleNew')
+      : (isQuiz ? 'editorTitleEditQuiz' : 'editorTitleEdit');
+    els.editorTitle.textContent = t(titleKey);
     els.editorName.value = draft.name || '';
     els.editorDescription.value = draft.description || '';
-    els.editorCardCount.textContent = cardsLabel((draft.cards || []).length);
+    els.editorCardCount.textContent = isQuiz ? questionsLabel((draft.cards || []).length) : cardsLabel((draft.cards || []).length);
     els.editorSavedBadge.hidden = ui.editor.isNew || ui.editor.dirty;
     els.deleteDeckBtn.hidden = ui.editor.isNew;
+    if (els.deleteDeckBtn) els.deleteDeckBtn.textContent = t(isQuiz ? 'deleteDeckQuiz' : 'deleteDeck');
+    if (els.editorQuizHint) els.editorQuizHint.hidden = !isQuiz;
+    if (els.editorEyebrow) els.editorEyebrow.textContent = t(isQuiz ? 'editorEyebrowQuiz' : 'editorEyebrow');
+    if (els.editorDetailsTitle) els.editorDetailsTitle.textContent = t(isQuiz ? 'deckDetailsQuiz' : 'deckDetails');
+    if (els.editorNameLabel) els.editorNameLabel.textContent = t(isQuiz ? 'deckNameQuiz' : 'deckName');
+    if (els.editorName) els.editorName.placeholder = t(isQuiz ? 'deckNamePlaceholderQuiz' : 'deckNamePlaceholder');
+    if (els.editorDescription) els.editorDescription.placeholder = t(isQuiz ? 'descriptionPlaceholderQuiz' : 'descriptionPlaceholder');
+    const saveLabel = t(isQuiz ? 'saveDeckQuiz' : 'saveDeck');
+    if (els.saveDeckTopBtn) els.saveDeckTopBtn.textContent = saveLabel;
+    if (els.saveDeckBottomBtn) els.saveDeckBottomBtn.textContent = saveLabel;
+    if (els.editorCardsTitle) els.editorCardsTitle.textContent = t(isQuiz ? 'questionsSection' : 'cardsSection');
+    if (els.editorAddCardLabel) els.editorAddCardLabel.textContent = t(isQuiz ? 'addQuestion' : 'addCard');
     renderEditorCards();
   }
 
   function renderEditorCards() {
     const cards = ui.editor ? ui.editor.draft.cards || [] : [];
+    const quizEditor = !!(ui.editor && ui.editor.draft.kind === 'quiz');
     if (!cards.length) {
       els.cardEditorList.innerHTML = [
         '<div class="editor-empty">',
-        escape(t('editorEmptyCards')),
-        '<div style="margin-top:14px"><button class="btn btn--primary btn--sm" type="button" data-lubi-action="add-card">' + escape(t('addCard')) + '</button></div>',
+        escape(t(quizEditor ? 'editorEmptyQuestions' : 'editorEmptyCards')),
+        '<div style="margin-top:14px"><button class="btn btn--primary btn--sm" type="button" data-lubi-action="add-card">' + escape(t(quizEditor ? 'addQuestion' : 'addCard')) + '</button></div>',
         '</div>'
       ].join('');
       return;
     }
     els.cardEditorList.innerHTML = cards.map(function (card, index) {
+      const isQuiz = card.type === 'quiz_card' && Array.isArray(card.options);
+      const fields = isQuiz
+        ? [
+          '    <textarea data-field="front" rows="2" placeholder="' + escape(t('quizQuestionPlaceholder')) + '" aria-label="' + escape(t('quizQuestion')) + '">' + escape(card.front) + '</textarea>',
+          '    <div class="quiz-editor-options">',
+          card.options.map(function (option, optionIndex) {
+            const checked = optionIndex === (Number(card.correctIndex) || 0) ? ' checked' : '';
+            return [
+              '      <label class="quiz-editor-option">',
+              '        <input type="radio" name="quiz-correct-' + escape(card.id) + '" data-quiz-correct="' + escape(card.id) + '" value="' + optionIndex + '"' + checked + ' aria-label="' + escape(t('quizCorrectOption')) + '">',
+              '        <span class="quiz-editor-option__key">' + String.fromCharCode(65 + optionIndex) + '</span>',
+              '        <input class="input" type="text" data-quiz-option="' + optionIndex + '" value="' + escape(option) + '" placeholder="' + escape(t('quizOption', { label: String.fromCharCode(65 + optionIndex) })) + '">',
+              '      </label>'
+            ].join('');
+          }).join(''),
+          '    </div>'
+        ].join('')
+        : [
+          '    <textarea data-field="front" rows="2" placeholder="' + escape(t('frontPlaceholder')) + '" aria-label="' + escape(t('frontLanguage')) + '">' + escape(card.front) + '</textarea>',
+          '    <textarea data-field="back" rows="2" placeholder="' + escape(t('backPlaceholder')) + '" aria-label="' + escape(t('backLanguage')) + '">' + escape(card.back) + '</textarea>'
+        ].join('');
       return [
-        '<div class="card-editor-row" data-lubi-card-id="' + card.id + '">',
-        '  <span class="card-editor-row__num">' + (index + 1) + '</span>',
+        '<div class="card-editor-row' + (isQuiz ? ' card-editor-row--quiz' : '') + '" data-lubi-card-id="' + card.id + '">',
+        '  <span class="card-editor-row__num">' + (index + 1) + (isQuiz ? '<span class="card-editor-row__quiz">' + escape(t('quizBadge')) + '</span>' : '') + '</span>',
         '  <div class="card-editor-row__fields">',
-        '    <textarea data-field="front" rows="2" placeholder="' + escape(t('frontPlaceholder')) + '" aria-label="' + escape(t('frontLanguage')) + '">' + escape(card.front) + '</textarea>',
-        '    <textarea data-field="back" rows="2" placeholder="' + escape(t('backPlaceholder')) + '" aria-label="' + escape(t('backLanguage')) + '">' + escape(card.back) + '</textarea>',
+        fields,
         '  </div>',
         '  <button class="icon-btn icon-btn--danger card-editor-row__delete" type="button" data-lubi-action="delete-editor-card" data-card-id="' + card.id + '" title="' + escape(t('deleteCard')) + '" aria-label="' + escape(t('deleteCard')) + '">' + icon('trash') + '</button>',
         '</div>'
@@ -3500,25 +3952,51 @@
     if (!ui.editor) return;
     ui.editor.dirty = true;
     els.editorSavedBadge.hidden = true;
-    els.editorCardCount.textContent = cardsLabel((ui.editor.draft.cards || []).length);
+    els.editorCardCount.textContent = ui.editor.draft.kind === 'quiz'
+      ? questionsLabel((ui.editor.draft.cards || []).length)
+      : cardsLabel((ui.editor.draft.cards || []).length);
   }
 
   function handleCardEditorInput(event) {
     const field = event.target.getAttribute && event.target.getAttribute('data-field');
-    if (!field || !ui.editor) return;
+    const quizOption = event.target.getAttribute && event.target.getAttribute('data-quiz-option');
+    if ((!field && quizOption == null) || !ui.editor) return;
     const row = event.target.closest('[data-lubi-card-id]');
     if (!row) return;
     const id = row.getAttribute('data-lubi-card-id');
     const card = (ui.editor.draft.cards || []).find(function (item) { return item.id === id; });
     if (!card) return;
-    card[field] = event.target.value;
+    if (quizOption != null) {
+      const optionIndex = parseInt(quizOption, 10);
+      if (!Array.isArray(card.options)) card.options = [];
+      card.options[optionIndex] = event.target.value;
+      if (optionIndex === (Number(card.correctIndex) || 0)) card.back = event.target.value;
+    } else {
+      card[field] = event.target.value;
+    }
     row.classList.remove('is-invalid');
+    markEditorDirty();
+  }
+
+  function handleQuizCorrectChange(event) {
+    const input = event.target.closest && event.target.closest('[data-quiz-correct]');
+    if (!input || !ui.editor) return;
+    const id = input.getAttribute('data-quiz-correct');
+    const card = (ui.editor.draft.cards || []).find(function (item) { return item.id === id; });
+    if (!card) return;
+    const optionIndex = parseInt(input.value, 10);
+    if (!Array.isArray(card.options) || optionIndex < 0 || optionIndex >= card.options.length) return;
+    card.correctIndex = optionIndex;
+    card.back = card.options[optionIndex];
     markEditorDirty();
   }
 
   function addEditorCard() {
     if (!ui.editor) return;
-    ui.editor.draft.cards.push(blankCard());
+    const draft = ui.editor.draft;
+    const quiz = draft.kind === 'quiz'
+      || ((draft.cards || []).length > 0 && draft.cards.every(function (card) { return card.type === 'quiz_card'; }));
+    draft.cards.push(quiz ? blankQuizCard() : blankCard());
     markEditorDirty();
     renderEditorCards();
     const rows = $$('.card-editor-row', els.cardEditorList);
@@ -3549,6 +4027,28 @@
     let invalid = false;
     (draft.cards || []).forEach(function (card) {
       const front = String(card.front || '').trim();
+      if (card.type === 'quiz_card') {
+        const options = (Array.isArray(card.options) ? card.options : []).map(function (option) {
+          return String(option || '').trim();
+        });
+        if (!front && options.every(function (option) { return !option; })) return;
+        if (!front || options.length < 2 || options.some(function (option) { return !option; })) {
+          invalid = true;
+          const row = $('[data-lubi-card-id="' + card.id + '"]', els.cardEditorList);
+          if (row) row.classList.add('is-invalid');
+          return;
+        }
+        let correctIndex = Math.max(0, Math.min(options.length - 1, Number(card.correctIndex) || 0));
+        cleaned.push({
+          id: card.id,
+          type: 'quiz_card',
+          front: front,
+          back: options[correctIndex],
+          options: options,
+          correctIndex: correctIndex
+        });
+        return;
+      }
       const back = String(card.back || '').trim();
       if (!front && !back) return;
       if (!front || !back) {
@@ -3572,11 +4072,13 @@
 
     let savedDeck;
     const now = Date.now();
+    const deckKind = cleaned.length && cleaned.every(function (card) { return card.type === 'quiz_card'; }) ? 'quiz' : 'cards';
     if (ui.editor.isNew) {
       savedDeck = {
         id: draft.id || KK.uid('deck'),
         name: name,
         description: String(draft.description || '').trim(),
+        kind: deckKind,
         createdAt: now,
         updatedAt: now,
         progress: null,
@@ -3595,6 +4097,7 @@
       }
       savedDeck.name = name;
       savedDeck.description = String(draft.description || '').trim();
+      savedDeck.kind = deckKind;
       savedDeck.cards = cleaned;
       savedDeck.progress = null;
       savedDeck.updatedAt = now;
@@ -3604,7 +4107,7 @@
     ui.editor.dirty = false;
     saveState();
     renderEditor();
-    UI.toast(t('deckSaved'));
+    UI.toast(t(draft.kind === 'quiz' ? 'deckSavedQuiz' : 'deckSaved'));
   }
 
   async function deleteCurrentDeck() {
@@ -3616,9 +4119,10 @@
     }
     const deck = deckById(ui.editor.originalId);
     if (!deck) return;
+    const quizDeck = deck.kind === 'quiz';
     const ok = await UI.confirm({
-      title: t('deleteDeckTitle'),
-      message: t('deleteDeckText', { name: deck.name }),
+      title: t(quizDeck ? 'deleteDeckTitleQuiz' : 'deleteDeckTitle'),
+      message: t(quizDeck ? 'deleteDeckTextQuiz' : 'deleteDeckText', { name: deck.name }),
       confirmText: t('deleteDeckConfirm'),
       cancelText: t('cancel'),
       danger: true
@@ -3629,7 +4133,7 @@
     saveState();
     ui.editor = null;
     showView('library');
-    UI.toast(t('deckDeleted'));
+    UI.toast(t(quizDeck ? 'deckDeletedQuiz' : 'deckDeleted'));
   }
 
   async function handleEditorBack() {
@@ -3716,6 +4220,9 @@
         case 'open-import': openImportModal(); break;
         case 'open-account': openCloudModal(); break;
         case 'new-deck': openNewDeck(); break;
+        case 'new-quiz': openNewQuiz(); break;
+        case 'scroll-quiz-create': scrollToQuizCreate(); break;
+        case 'scroll-quiz-json': scrollToQuizJson(true); break;
         case 'edit-deck': openDeckEditor(id); break;
         case 'study-deck': openStudy(id); break;
         case 'test-deck': openTestWithDeck(id); break;
@@ -3832,6 +4339,18 @@
       markEditorDirty();
     });
     els.cardEditorList.addEventListener('input', handleCardEditorInput);
+    els.cardEditorList.addEventListener('change', handleQuizCorrectChange);
+
+    if (els.quizCreateBtn) els.quizCreateBtn.addEventListener('click', createQuizFromInput);
+    if (els.quizCreateExampleBtn) els.quizCreateExampleBtn.addEventListener('click', insertQuizExample);
+    if (els.quizCreateJson) {
+      els.quizCreateJson.addEventListener('keydown', function (event) {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+          event.preventDefault();
+          createQuizFromInput();
+        }
+      });
+    }
 
     bindImportEvents();
     bindAiEvents();

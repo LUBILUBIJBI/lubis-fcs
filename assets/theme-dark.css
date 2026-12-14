@@ -120,6 +120,11 @@ html[data-theme="dark"] .lubi-app .lang-select__input {
   border-color: var(--line);
   color: var(--ink);
 }
+html[data-theme="dark"] .lubi-app .search {
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+}
 html[data-theme="dark"] .lubi-app .search input,
 html[data-theme="dark"] .lubi-app .input,
 html[data-theme="dark"] .lubi-app .textarea,
@@ -451,3 +456,8 @@ html[data-theme="dark"] .quiz-option { background: var(--surface); color: var(--
 html[data-theme="dark"] .quiz-option:hover { background: var(--green-soft); border-color: var(--green); }
 html[data-theme="dark"] .quiz-option__key { background: var(--green); color: #1a1109; }
 html[data-theme="dark"] .cloud-temp-note { color: var(--muted); }
+
+/* Quiz-Bereich + Editor */
+html[data-theme="dark"] .quiz-create__summary:hover { background: var(--surface-2); }
+html[data-theme="dark"] .quiz-create__summary-icon { background: var(--surface-3); color: var(--lime); }
+html[data-theme="dark"] .editor-quiz-hint { background: var(--surface-3); color: var(--lime); border-color: var(--line); }
